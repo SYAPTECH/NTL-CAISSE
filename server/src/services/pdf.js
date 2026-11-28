@@ -32,43 +32,54 @@ function ensureLogo() {
 }
 
 function baseDocument() {
-  const doc = new PDFDocument({ size: 'A4', margin: 48, info: {
+  const doc = new PDFDocument({ size: 'A4', margin: 45, info: {
     Title: `${config.appName} — ${config.company}`,
     Author: config.developer,
     Creator: 'SYAPTECH',
   }});
+  const margin = 45;
+  const W = doc.page.width - margin * 2;
   const logo = ensureLogo();
   if (logo) {
-    doc.image(logo, 48, 40, { width: 110, height: 64 });
+    doc.image(logo, margin, 32, { width: 92, height: 54 });
   }
-  // En-tête : logo (gauche) + identité NTL (droite) + devise sous le séparateur.
-  doc.fontSize(16).fillColor('#0f2e4c').font('Helvetica-Bold')
-    .text(config.company, 190, 44, { align: 'right', width: 164 });
-  doc.fontSize(12).font('Helvetica').fillColor('#555')
-    .text(`${config.appName} — Système de gestion financière`, 190, 66, { align: 'right', width: 164 });
-  // Séparateur
-  doc.moveTo(48, 90).lineTo(547, 90).strokeColor('#0f2e4c').lineWidth(1.5).stroke();
-  // Devise officielle sous l'en-tête
+  // Bloc identité en haut à droite.
+  doc.fontSize(13).fillColor('#0f2e4c').font('Helvetica-Bold')
+    .text(config.company, margin + W - 185, 32, { align: 'right', width: 185 });
+  doc.fontSize(9).font('Helvetica').fillColor('#555')
+    .text(config.appName, margin + W - 185, 54, { align: 'right', width: 185 });
+  // Séparateur horizontal sous l'en-tête.
+  doc.moveTo(margin, 96).lineTo(margin + W, 96).strokeColor('#0f2e4c').lineWidth(1.2).stroke();
+  // Devise officielle sous le séparateur, centrée.
   doc.fontSize(9).fillColor('#555').font('Helvetica-Oblique')
-    .text(config.devise, 48, 96, { width: 499 });
+    .text(config.devise, margin, 102, { align: 'center', width: W });
+  doc.y = 118;
   return doc;
 }
 
 function footer(doc) {
-  doc.moveTo(48, 790).lineTo(547, 790).strokeColor('#cccccc').lineWidth(0.5).stroke();
-  // Pied de page identité NTL : adresse + contact + mention.
-  doc.fontSize(8).fillColor('#888').font('Helvetica')
-    .text(`${config.address} — CONTACT : ${config.phone}`, 48, 795, { align: 'left', width: 300 });
-  doc.fontSize(8).fillColor('#888').font('Helvetica')
-    .text(`Document généré par ${config.developer} — ${config.appName}. Toute modification des écritures financières est tracée.`, 48, 795, { align: 'right', width: 199 });
+  const margin = 45;
+  const W = doc.page.width - margin * 2;
+  // Position du footer dans la marge inférieure (bien avant la limite de page).
+  const fy = doc.page.height - margin - 26;
+  doc.moveTo(margin, fy - 10).lineTo(margin + W, fy - 10).strokeColor('#cccccc').lineWidth(0.5).stroke();
+  // Pied de page identité NTL : ligne 1 = adresse + contact, ligne 2 = mention à droite.
+  doc.fontSize(7).fillColor('#888').font('Helvetica')
+    .text(`${config.address} — CONTACT : ${config.phone}`, margin, fy, { width: W, lineBreak: false });
+  doc.fontSize(7).fillColor('#888').font('Helvetica')
+    .text(`${config.appName} — généré par ${config.developer}`, margin, fy + 8, { align: 'right', width: W, lineBreak: false });
 }
 
-// Reçu de versement.
+// Reçu de versement (compact — toujours sur une seule page).
 function receiptPdf(payment, driver, vehicle, cashier) {
   const doc = baseDocument();
-  doc.fontSize(13).fillColor('#0f2e4c').font('Helvetica-Bold')
-    .text('REÇU DE VERSEMENT', 48, 105, { align: 'center', width: 499 });
-  doc.moveDown(0.5);
+  const margin = 45;
+  const W = doc.page.width - margin * 2;
+  // Position locale explicite (pdfkit avance doc.y lui-même — on ne l'utilise pas).
+  let y = 128;
+  doc.fontSize(14).fillColor('#0f2e4c').font('Helvetica-Bold')
+    .text('REÇU DE VERSEMENT', margin, y, { align: 'center', width: W });
+  y += 24;
   const rows = [
     ['Numéro de reçu', payment.receipt_number],
     ['Date', `${payment.payment_date} ${payment.payment_time}`],
@@ -89,19 +100,21 @@ function receiptPdf(payment, driver, vehicle, cashier) {
     })[payment.status] || payment.status],
   ];
   for (const [k, v] of rows) {
-    doc.fontSize(10).fillColor('#333').font('Helvetica-Bold').text(`${k} :`, 48, doc.y + 2, { width: 150 });
-    doc.font('Helvetica').text(String(v), 200, doc.y - 10, { width: 349 });
-    doc.y += 20;
+    doc.fontSize(10).fillColor('#333').font('Helvetica-Bold').text(`${k} :`, margin, y, { width: 150 });
+    doc.font('Helvetica').fillColor('#1a1a1a').text(String(v), margin + 155, y, { width: W - 155 });
+    y += 19;
   }
-  doc.moveTo(48, doc.y + 6).lineTo(547, doc.y + 6).strokeColor('#cccccc').stroke();
-  doc.moveDown(0.6);
+  doc.moveTo(margin, y + 4).lineTo(margin + W, y + 4).strokeColor('#cccccc').stroke();
+  y += 12;
   doc.fontSize(9).fillColor('#555').font('Helvetica')
-    .text(`Note du caissier : ${payment.note || '—'}`);
-  if (payment.note) doc.moveDown(0.3);
-  doc.moveDown(1.5);
-  doc.fontSize(9).fillColor('#888').font('Helvetica').text('Visa du caissier : _________________________          Date : ____________________');
-  doc.moveDown(1);
-  doc.fontSize(8).fillColor('#999').text(`Signature ${config.developer} — ${config.appName}`);
+    .text(`Note du caissier : ${payment.note || '—'}`, margin, y, { width: W });
+  y += 18;
+  doc.fontSize(9).fillColor('#888').font('Helvetica')
+    .text('Visa du caissier : _________________________          Date : ____________________', margin, y, { width: W });
+  y += 16;
+  doc.fontSize(8).fillColor('#999').font('Helvetica')
+    .text(`Signature ${config.developer} — ${config.appName}`, margin, y, { width: W });
+  doc.y = y + 8;
   footer(doc);
   return doc;
 }
@@ -109,26 +122,30 @@ function receiptPdf(payment, driver, vehicle, cashier) {
 // Rapport générique (tableaux).
 function reportPdf(title, columns, rows, meta) {
   const doc = baseDocument();
-  doc.fontSize(14).fillColor('#0f2e4c').font('Helvetica-Bold').text(title, 48, 105, { width: 499 });
+  const margin = 45;
+  const W = doc.page.width - margin * 2;
+  doc.fontSize(14).fillColor('#0f2e4c').font('Helvetica-Bold').text(title, margin, doc.y, { width: W });
+  doc.y += 16;
   if (meta) {
-    doc.fontSize(9).fillColor('#555').font('Helvetica').text(meta, { align: 'right' });
-    doc.y = 125;
+    doc.fontSize(9).fillColor('#555').font('Helvetica').text(meta, { align: 'right', width: W });
+    doc.y += 8;
   }
-  doc.moveDown(0.5);
-  const xs = [48];
-  const widths = columns.map((c, i) => (i === 0 ? 150 : Math.min(110, 499 / columns.length)));
+  doc.y += 4;
+  const xs = [margin];
+  const widths = columns.map((c, i) => (i === 0 ? 150 : Math.min(110, W / columns.length)));
   for (let i = 1; i < columns.length; i++) xs.push(xs[i - 1] + widths[i - 1]);
 
-  // En-tête du tableau
+  // En-tête du tableau (fond bleu, texte blanc).
+  const headerY = doc.y;
+  doc.rect(margin, headerY, W, 16).fillColor('#0f2e4c').fill();
   doc.fontSize(8).fillColor('#fff').font('Helvetica-Bold');
-  columns.forEach((c, i) => doc.text(c, xs[i] + 3, doc.y, { width: widths[i] - 6 }));
-  doc.moveTo(48, doc.y + 12).lineTo(547, doc.y + 12).fillColor('#0f2e4c').stroke();
-  doc.y += 16;
+  columns.forEach((c, i) => doc.text(c, xs[i] + 3, headerY + 4, { width: widths[i] - 6 }));
+  doc.y = headerY + 18;
   doc.font('Helvetica').fillColor('#222');
   for (const row of rows) {
-    if (doc.y > 760) { doc.addPage(); }
+    if (doc.y > doc.page.height - 70) { doc.addPage(); }
     columns.forEach((c, i) => doc.text(String(row[c] ?? ''), xs[i] + 3, doc.y, { width: widths[i] - 6 }));
-    doc.y += 14;
+    doc.y += 13;
   }
   footer(doc);
   return doc;
@@ -137,12 +154,14 @@ function reportPdf(title, columns, rows, meta) {
 // PDF consolidé : plusieurs reçus dans un seul document (génération massive).
 function recusConsolidePdf(payments) {
   const doc = baseDocument();
+  const margin = 45;
+  const W = doc.page.width - margin * 2;
   doc.fontSize(14).fillColor('#0f2e4c').font('Helvetica-Bold')
-    .text('REÇUS DE VERSEMENT — GÉNÉRATION PAR LOTS', 48, 105, { align: 'center', width: 499 });
-  doc.moveDown(0.4);
+    .text('REÇUS DE VERSEMENT — GÉNÉRATION PAR LOTS', margin, doc.y, { align: 'center', width: W });
+  doc.y += 16;
   doc.fontSize(9).fillColor('#555').font('Helvetica')
-    .text(`${payments.length} reçu(s) généré(s) le ${new Date().toLocaleString('fr-FR')}`, { align: 'center' });
-  doc.moveDown(1);
+    .text(`${payments.length} reçu(s) généré(s) le ${new Date().toLocaleString('fr-FR')}`, { align: 'center', width: W });
+  doc.y += 10;
 
   const statusLabel = (s) => ({
     valide: 'VALIDÉ DÉFINITIVEMENT', en_attente_validation: 'EN ATTENTE DU RESPONSABLE FINANCIER',
@@ -150,12 +169,11 @@ function recusConsolidePdf(payments) {
     annule: 'ANNULÉ', enregistre: 'ENREGISTRÉ',
   })[s] || s;
 
-  const startY = 130;
   payments.forEach((p, idx) => {
     if (idx > 0) { doc.addPage(); }
     doc.fontSize(12).fillColor('#0f2e4c').font('Helvetica-Bold')
-      .text(`REÇU N° ${p.receipt_number}`, 48, 105, { align: 'center', width: 499 });
-    doc.moveDown(0.5);
+      .text(`REÇU N° ${p.receipt_number}`, margin, doc.y, { align: 'center', width: W });
+    doc.y += 18;
     const rows = [
       ['Date', `${p.payment_date} ${p.payment_time}`],
       ['Chauffeur', p.driver_name || `${p.driver_last_name || ''} ${p.driver_first_name || ''}${p.driver_matricule ? ` (${p.driver_matricule})` : ''}` || '—'],
@@ -168,11 +186,11 @@ function recusConsolidePdf(payments) {
       ['Statut', statusLabel(p.status)],
     ];
     for (const [k, v] of rows) {
-      doc.fontSize(10).fillColor('#333').font('Helvetica-Bold').text(`${k} :`, 48, doc.y + 2, { width: 150 });
-      doc.font('Helvetica').text(String(v), 200, doc.y - 10, { width: 349 });
-      doc.y += 20;
+      doc.fontSize(10).fillColor('#333').font('Helvetica-Bold').text(`${k} :`, margin, doc.y, { width: 150 });
+      doc.font('Helvetica').fillColor('#1a1a1a').text(String(v), margin + 155, doc.y, { width: W - 155 });
+      doc.y += 19;
     }
-    doc.moveDown(1.5);
+    doc.y += 8;
     doc.fontSize(8).fillColor('#999').font('Helvetica').text(`Signature ${config.developer} — ${config.appName}`);
     footer(doc);
   });

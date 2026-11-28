@@ -22,18 +22,33 @@ async function buildWorkbook(title, columns, rows) {
     evenFooter: `&L${config.address} &RCONTACT : ${config.phone}&C&8${config.appName}`,
     oddFooter: `&L${config.address} &RCONTACT : ${config.phone}&C&8${config.appName}`,
   };
-  const colStart = 3; // colonnes de données commencent à la colonne C
+  const colStart = 1;
   const cols = columns.map((c, i) => ({ header: c.header, key: c.key, width: c.width || 18 }));
-  // Assigner les colonnes à partir de la colonne C (index 3).
+  cols.forEach((c, i) => {
+    ws.getColumn(colStart + i).width = c.width;
+    ws.getColumn(colStart + i).font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+    ws.getColumn(colStart + i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F2E4C' } };
+    ws.getColumn(colStart + i).alignment = { horizontal: 'center', vertical: 'middle' };
+  });
+  const headerRowNum = 3;
+  ws.getRow(headerRowNum).height = 18;
   for (let i = 0; i < cols.length; i++) {
-    ws.getColumn(colStart + i).header = cols[i].header;
-    ws.getColumn(colStart + i).width = cols[i].width;
+    ws.getCell(headerRowNum, colStart + i).value = cols[i].header;
   }
+  let r = headerRowNum;
   for (const row of rows) {
-    const r = ws.getRow(ws.actualRowCount + 1);
-    for (let i = 0; i < cols.length; i++) r.getCell(colStart + i).value = row[cols[i].key];
+    r++;
+    const xr = ws.getRow(r);
+    xr.height = 15;
+    for (let i = 0; i < cols.length; i++) {
+      const cell = xr.getCell(colStart + i);
+      cell.value = row[cols[i].key];
+      cell.font = { size: 10 };
+      cell.alignment = { vertical: 'middle' };
+    }
   }
-  ws.autoFilter = { from: { row: 3, column: colStart }, to: { row: 3, column: colStart + columns.length - 1 } };
+  ws.autoFilter = { from: { row: headerRowNum, column: colStart }, to: { row: headerRowNum, column: colStart + columns.length - 1 } };
+  ws.views = [{ state: 'frozen', ySplit: headerRowNum }];
   return wb;
 }
 
