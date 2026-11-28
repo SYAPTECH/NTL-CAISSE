@@ -61,7 +61,7 @@ export default function Login({ onLogin }) {
               title={showPwd ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
               aria-label={showPwd ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
             >
-              {showPwd ? '🙈' : '👁️'}
+              👁️
             </button>
           </div>
         </label>

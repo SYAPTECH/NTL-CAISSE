@@ -46,14 +46,14 @@ export default function ChangePassword() {
           <span>Nouveau mot de passe</span>
           <div className="pwd-wrap">
             <input type={show ? 'text' : 'password'} value={pwd} onChange={(e) => setPwd(e.target.value)} autoComplete="new-password" style={{ paddingRight: 42 }} />
-            <button type="button" className="eye-btn" onClick={() => setShow((s) => !s)}>{show ? '🙈' : '👁️'}</button>
+            <button type="button" className="eye-btn" onClick={() => setShow((s) => !s)} title={show ? 'Masquer' : 'Afficher'}>👁️</button>
           </div>
         </label>
         <label className="field">
           <span>Confirmer le nouveau mot de passe</span>
           <div className="pwd-wrap">
             <input type={show ? 'text' : 'password'} value={conf} onChange={(e) => setConf(e.target.value)} autoComplete="new-password" style={{ paddingRight: 42 }} />
-            <button type="button" className="eye-btn" onClick={() => setShow((s) => !s)}>{show ? '🙈' : '👁️'}</button>
+            <button type="button" className="eye-btn" onClick={() => setShow((s) => !s)} title={show ? 'Masquer' : 'Afficher'}>👁️</button>
           </div>
         </label>
         <button className="btn" style={{ width: '100%', justifyContent: 'center' }} disabled={loading || !cur || !pwd || !conf}>
