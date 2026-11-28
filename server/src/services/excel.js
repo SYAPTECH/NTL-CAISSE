@@ -15,8 +15,13 @@ async function buildWorkbook(title, columns, rows) {
   hdr.font = { bold: true, size: 13, color: { argb: 'FF0F2E4C' } };
   hdr.alignment = { horizontal: 'center' };
   hdr.values = [`${config.company} — ${config.appName} : ${title}`];
-  ws.getRow(2).values = [`Document généré par ${config.developer} — ${new Date().toLocaleDateString('fr-FR')}`];
+  ws.getRow(2).values = [`${config.devise} — Document généré par ${config.developer} — ${new Date().toLocaleDateString('fr-FR')}`];
   ws.getRow(2).font = { italic: true, size: 9, color: { argb: 'FF777777' } };
+  // Pied de page identité NTL : adresse + contact.
+  ws.headerFooter = {
+    evenFooter: `&L${config.address} &RCONTACT : ${config.phone}&C&8${config.appName}`,
+    oddFooter: `&L${config.address} &RCONTACT : ${config.phone}&C&8${config.appName}`,
+  };
   const colStart = 3; // colonnes de données commencent à la colonne C
   const cols = columns.map((c, i) => ({ header: c.header, key: c.key, width: c.width || 18 }));
   // Assigner les colonnes à partir de la colonne C (index 3).
@@ -50,6 +55,7 @@ async function receiptExcel(payment, driver, vehicle, cashier) {
   })[payment.status] || payment.status;
   const rows = [
     ['REÇU DE VERSEMENT'],
+    [config.devise],
     [''],
     ['Numéro de reçu', payment.receipt_number],
     ['Date', `${payment.payment_date} ${payment.payment_time}`],
@@ -76,7 +82,45 @@ async function receiptExcel(payment, driver, vehicle, cashier) {
   });
   ws.getColumn(1).width = 26;
   ws.getColumn(2).width = 46;
+  // Pied de page identité NTL : adresse + contact.
+  ws.headerFooter = {
+    evenFooter: `&L${config.address} &RCONTACT : ${config.phone}&C&8${config.appName}`,
+    oddFooter: `&L${config.address} &RCONTACT : ${config.phone}&C&8${config.appName}`,
+  };
   return wb;
 }
 
-module.exports = { buildWorkbook, workbookBuffer, receiptExcel };
+// Excel consolidé : tous les reçus dans un seul fichier (génération massive).
+async function recusConsolideExcel(payments) {
+  const cols = [
+    { header: 'Reçu', key: 'receipt_number', width: 18 },
+    { header: 'Date', key: 'payment_date', width: 12 },
+    { header: 'Heure', key: 'payment_time', width: 10 },
+    { header: 'Chauffeur', key: 'driver_name', width: 24 },
+    { header: 'Matricule', key: 'driver_matricule', width: 12 },
+    { header: 'Véhicule', key: 'vehicle_registration', width: 16 },
+    { header: 'Unité', key: 'unit_name', width: 18 },
+    { header: 'Montant (FCFA)', key: 'amount', width: 15 },
+    { header: 'Moyen', key: 'payment_method', width: 15 },
+    { header: 'Caissier', key: 'cashier_name', width: 18 },
+    { header: 'Référence', key: 'transaction_ref', width: 18 },
+    { header: 'Statut', key: 'status', width: 20 },
+  ];
+  const rows = payments.map((p) => ({
+    receipt_number: p.receipt_number,
+    payment_date: p.payment_date,
+    payment_time: p.payment_time,
+    driver_name: p.driver_name || `${p.driver_last_name || ''} ${p.driver_first_name || ''}`.trim() || '—',
+    driver_matricule: p.driver_matricule || '—',
+    vehicle_registration: p.vehicle_registration || '—',
+    unit_name: p.unit_name || '—',
+    amount: Number(p.amount),
+    payment_method: p.payment_method,
+    cashier_name: p.cashier_name || '—',
+    transaction_ref: p.transaction_ref || '—',
+    status: p.status,
+  }));
+  return buildWorkbook(`Reçus de versement (${rows.length})`, cols, rows);
+}
+
+module.exports = { buildWorkbook, workbookBuffer, receiptExcel, recusConsolideExcel };

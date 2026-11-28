@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, fmtDateTime } from '../api.js';
-import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
+import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 
 export default function Assignments() {
   const list = useAsync(() => api('GET', '/assignments'), []);
@@ -51,16 +51,18 @@ export default function Assignments() {
         <Modal title="Affectation d'un véhicule à un chauffeur" onClose={() => setForm(null)}
           footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Affecter</button></>}>
           <Field label="Véhicule">
-            <select value={form.vehicleId} onChange={(e) => setForm({ ...form, vehicleId: e.target.value })}>
-              <option value="">—</option>
-              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.registration} — {v.brand} {v.model} ({v.status})</option>)}
-            </select>
+            <SelectSearch value={form.vehicleId} onChange={(v) => setForm({ ...form, vehicleId: v })}
+              placeholder="Rechercher un véhicule (immatriculation, marque, modèle)"
+              options={[{ value: '', label: '—' }, ...vehicles.map((v) => ({ value: v.id, label: `${v.registration} — ${v.brand} ${v.model} (${v.status})` }))]} />
           </Field>
           <Field label="Chauffeur">
-            <select value={form.driverId} onChange={(e) => setForm({ ...form, driverId: e.target.value })}>
-              <option value="">—</option>
-              {drivers.map((d) => <option key={d.id} value={d.id}>{d.matricule} — {d.last_name} {d.first_name}</option>)}
-            </select>
+            <SelectSearch value={form.driverId} onChange={(v) => {
+              // Pré-suggérer automatiquement le véhicule du chauffeur si non encore choisi.
+              const d = drivers.find((x) => String(x.id) === String(v));
+              setForm({ ...form, driverId: v, vehicleId: d && d.vehicle_id && !form.vehicleId ? d.vehicle_id : form.vehicleId });
+            }}
+              placeholder="Rechercher un chauffeur (matricule, nom)"
+              options={[{ value: '', label: '—' }, ...drivers.map((d) => ({ value: d.id, label: `${d.matricule} — ${d.last_name} ${d.first_name}` }))]} />
           </Field>
           <Field label="Motif (facultatif)"><input value={form.note || ''} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
         </Modal>

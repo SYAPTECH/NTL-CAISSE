@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, fmtDate, fmtMoney } from '../api.js';
-import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
+import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 
 export default function Targets() {
   const targets = useAsync(() => api('GET', '/targets'), []);
@@ -71,11 +71,13 @@ export default function Targets() {
         <Modal title="Configurer une recette journalière" onClose={() => setForm(null)}
           footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Enregistrer</button></>}>
           <Field label="Périmètre">
-            <select value={form.scopeType} onChange={(e) => setForm({ ...form, scopeType: e.target.value })}>
-              <option value="driver">Chauffeur</option>
-              <option value="vehicle">Véhicule</option>
-              <option value="global">Global (tous)</option>
-            </select>
+            <SelectSearch value={form.scopeType} onChange={(v) => setForm({ ...form, scopeType: v })}
+              placeholder="Rechercher un périmètre"
+              options={[
+                { value: 'driver', label: 'Chauffeur' },
+                { value: 'vehicle', label: 'Véhicule' },
+                { value: 'global', label: 'Global (tous)' },
+              ]} />
           </Field>
           {form.scopeType !== 'global' && (
             <Field label="Identifiant (ID chauffeur ou véhicule)"><input type="number" value={form.scopeId} onChange={(e) => setForm({ ...form, scopeId: e.target.value })} /></Field>

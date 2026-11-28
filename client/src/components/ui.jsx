@@ -118,11 +118,99 @@ export function Status({ ok, children }) {
 // Permet de taper directement (matricule, nom,immatriculation, marque) tout en
 // gardant une liste déroulante de suggestions. L'utilisateur sélectionne un
 // élément de la liste (ou appuie sur Entrée/Échap pour conserver la saisie).
+// Liste déroulante recherchable : recherche en tapant + sélection dans la liste.
+// allowFree=true conserve la saisie libre (pour les valeurs autorisées librement).
+export function SelectSearch({ value, onChange, options, placeholder, renderLabel, allowFree = false }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const boxRef = React.useRef(null);
+
+  const labelOf = (o) => (renderLabel ? renderLabel(o) : (o.label ?? (o.value ?? o)));
+  const valOf = (o) => (o.value !== undefined ? o.value : (o.id !== undefined ? o.id : o));
+
+  const filtered = options.filter((o) => {
+    if (!q.trim()) return true;
+    return String(labelOf(o)).toLowerCase().includes(q.trim().toLowerCase());
+  }).slice(0, 60);
+
+  React.useEffect(() => {
+    const onClick = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, []);
+
+  // Libellé de la valeur sélectionnée.
+  const selectedLabel = React.useMemo(() => {
+    if (value === '' || value === null || value === undefined) return '';
+    const found = options.find((o) => String(valOf(o)) === String(value));
+    return found ? labelOf(found) : String(value);
+  }, [value, options, renderLabel]);
+
+  const pick = (o) => {
+    onChange(valOf(o));
+    setQ('');
+    setOpen(false);
+    setHi(0);
+  };
+
+  const onKeyDown = (e) => {
+    if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { setOpen(true); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, filtered.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (open && filtered[hi]) pick(filtered[hi]);
+      else { setOpen(false); }
+    } else if (e.key === 'Escape') { setOpen(false); }
+  };
+
+  return (
+    <div className="autocomplete" ref={boxRef}>
+      <input
+        value={q !== '' ? q : selectedLabel}
+        placeholder={placeholder}
+        onChange={(e) => {
+          setQ(e.target.value); setOpen(true); setHi(0);
+          if (allowFree) onChange(e.target.value);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+      />
+      {open && filtered.length > 0 && (
+        <ul className="ac-list">
+          {filtered.map((o, i) => (
+            <li key={valOf(o)} className={'ac-item ' + (i === hi ? 'sel' : '')}
+              onMouseEnter={() => setHi(i)}
+              onMouseDown={(e) => { e.preventDefault(); pick(o); }}>
+              {labelOf(o)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && filtered.length === 0 && allowFree && (
+        <ul className="ac-list">
+          <li className="ac-item muted">Aucune correspondance — saisie libre conservée</li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function Autocomplete({ value, onChange, onSelect, options, placeholder, renderLabel }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const boxRef = React.useRef(null);
+
+  // Libellé de la valeur actuellement sélectionnée (id) — affichage lisible.
+  const selectedLabel = React.useMemo(() => {
+    if (value === '' || value === null || value === undefined) return '';
+    const found = options.find((o) => String(o.id ?? o.value) === String(value));
+    return found ? (renderLabel ? renderLabel(found) : (found.label || found)) : '';
+  }, [value, options, renderLabel]);
 
   const filtered = options.filter((o) => {
     if (!q.trim()) return true;
@@ -159,7 +247,7 @@ export function Autocomplete({ value, onChange, onSelect, options, placeholder, 
   return (
     <div className="autocomplete" ref={boxRef}>
       <input
-        value={q || (value ? (typeof value === 'string' ? value : '') : '')}
+        value={q !== '' ? q : selectedLabel}
         placeholder={placeholder}
         onChange={(e) => { setQ(e.target.value); setOpen(true); setHi(0); onChange && onChange(e.target.value); }}
         onFocus={() => setOpen(true)}

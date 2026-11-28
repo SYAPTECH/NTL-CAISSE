@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { api, apiDownload, fmtMoney, fmtDateTime } from '../api.js';
 import { enqueueOfflinePayment, syncOfflineQueue, getQueueCount, startAutoSync } from '../offline.js';
-import { Card, Modal, Field, Table, Badge, useAsync, Autocomplete } from '../components/ui.jsx';
+import { Card, Modal, Field, Table, Badge, useAsync, Autocomplete, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
 const emptyForm = {
@@ -164,18 +164,19 @@ export default function Payments() {
       }>
         <div className="toolbar">
           <input type="date" value={filters.date} onChange={(e) => setFilters({ ...filters, date: e.target.value })} />
-          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-            <option value="">Tous les statuts</option>
-            <option value="enregistre">Enregistrés</option>
-            <option value="valide_caissier">1ère validation</option>
-            <option value="en_attente_validation">En attente validation</option>
-            <option value="valide">Validés</option>
-            <option value="rejete">Rejetés</option>
-          </select>
-          <select value={filters.unitId} onChange={(e) => setFilters({ ...filters, unitId: e.target.value })}>
-            <option value="">Toutes les unités</option>
-            {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
+          <SelectSearch value={filters.status} onChange={(v) => setFilters({ ...filters, status: v })}
+            placeholder="Statut"
+            options={[
+              { value: '', label: 'Tous les statuts' },
+              { value: 'enregistre', label: 'Enregistrés' },
+              { value: 'valide_caissier', label: '1ère validation' },
+              { value: 'en_attente_validation', label: 'En attente validation' },
+              { value: 'valide', label: 'Validés' },
+              { value: 'rejete', label: 'Rejetés' },
+            ]} />
+          <SelectSearch value={filters.unitId} onChange={(v) => setFilters({ ...filters, unitId: v })}
+            placeholder="Unité"
+            options={[{ value: '', label: 'Toutes les unités' }, ...units.map((u) => ({ value: u.id, label: u.name }))]} />
         </div>
 
         {stats && (
@@ -221,7 +222,7 @@ export default function Payments() {
               placeholder="Ex. D-1001 ou Ndiaye"
               options={drivers}
               onChange={(v) => setForm({ ...form, driverId: v })}
-              onSelect={(d) => setForm({ ...form, driverId: d.id })}
+              onSelect={(d) => setForm({ ...form, driverId: d.id, vehicleId: d.vehicle_id || form.vehicleId })}
               renderLabel={(d) => `${d.matricule} — ${d.last_name} ${d.first_name} (${d.unit_name || '—'})`}
             />
           </Field>
@@ -241,12 +242,14 @@ export default function Payments() {
           </div>
           <div className="row">
             <Field label="Méthode de paiement">
-              <select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
-                <option value="especes">Espèces</option>
-                <option value="wave">Wave</option>
-                <option value="orange_money">Orange Money</option>
-                <option value="autre_mobile_money">Autre Mobile Money</option>
-              </select>
+              <SelectSearch value={form.method} onChange={(v) => setForm({ ...form, method: v })}
+                placeholder="Méthode de paiement"
+                options={[
+                  { value: 'especes', label: 'Espèces' },
+                  { value: 'wave', label: 'Wave' },
+                  { value: 'orange_money', label: 'Orange Money' },
+                  { value: 'autre_mobile_money', label: 'Autre Mobile Money' },
+                ]} />
             </Field>
             <Field label="Référence (facultatif)"><input value={form.reference || ''} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
           </div>

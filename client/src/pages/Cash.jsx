@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, fmtMoney, fmtDateTime } from '../api.js';
-import { Card, Table, Badge, useAsync } from '../components/ui.jsx';
+import { Card, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
 export default function Cash() {
@@ -77,9 +77,9 @@ export default function Cash() {
         <div className="toolbar">
           <label className="field" style={{ minWidth: 220 }}>
             <span>Caisse</span>
-            <select value={activeRegister} onChange={(e) => setActiveRegister(e.target.value)}>
-              {registers.map((r) => <option key={r.id} value={r.id}>{r.label} (caissier #{r.cashier_id})</option>)}
-            </select>
+            <SelectSearch value={activeRegister} onChange={(v) => setActiveRegister(v)}
+              placeholder="Rechercher une caisse"
+              options={registers.map((r) => ({ value: r.id, label: `${r.label} (caissier #${r.cashier_id})` }))} />
           </label>
         </div>
 

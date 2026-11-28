@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, fmtDateTime } from '../api.js';
-import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
+import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 
 const empty = { username: '', password: '', fullName: '', email: '', role: 'caissier', unitId: '', numCaisse: '', mustChangePassword: true };
 
@@ -93,15 +93,14 @@ export default function Users() {
           </div>
           <div className="row">
             <Field label="Rôle">
-              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-                {roles.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}
-              </select>
+              <SelectSearch value={form.role} onChange={(v) => setForm({ ...form, role: v })}
+                placeholder="Rechercher un rôle"
+                options={roles.map((r) => ({ value: r.code, label: r.name }))} />
             </Field>
             <Field label="Unité">
-              <select value={form.unitId || ''} onChange={(e) => setForm({ ...form, unitId: e.target.value })}>
-                <option value="">—</option>
-                {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-              </select>
+              <SelectSearch value={form.unitId || ''} onChange={(v) => setForm({ ...form, unitId: v })}
+                placeholder="Rechercher une unité"
+                options={[{ value: '', label: '—' }, ...units.map((u) => ({ value: u.id, label: u.name }))]} />
             </Field>
           </div>
           <div className="row">

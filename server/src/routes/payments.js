@@ -189,7 +189,9 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
   }
   const amt = parseFloat(amount);
   if (!(amt > 0)) return res.status(400).json({ error: 'Le montant doit être strictement positif' });
-  if (!['especes', 'wave', 'orange_money', 'autre_mobile'].includes(paymentMethod)) {
+  // Normalisation du mode de paiement : le client peut envoyer 'autre_mobile_money'.
+  const paymentMethodNorm = paymentMethod === 'autre_mobile_money' ? 'autre_mobile' : paymentMethod;
+  if (!['especes', 'wave', 'orange_money', 'autre_mobile'].includes(paymentMethodNorm)) {
     return res.status(400).json({ error: 'Mode de paiement invalide' });
   }
   const driver = db.prepare(`SELECT * FROM drivers WHERE id=?`).get(driverId);
@@ -237,7 +239,7 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
         unit_id, amount, payment_method, cashier_id, transaction_ref, note, receipt_path, status, cash_session_id, client_ref)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'enregistre', ?, ?)`
     ).run(ref, receiptNumber, pDate, pTime, driverId, vehicleId || null,
-      driver.unit_id || null, amt, paymentMethod, req.user.id,
+      driver.unit_id || null, amt, paymentMethodNorm, req.user.id,
       transactionRef || null, note || null, req.file ? req.file.filename : null,
       session.id, clientRef || null);
     const paymentId = info.lastInsertRowid;
@@ -245,18 +247,18 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
     db.prepare(
       `INSERT INTO cash_movements (cash_session_id, payment_id, type, amount, payment_method, created_by)
        VALUES (?,?,'encaissement',?,?,?)`
-    ).run(session.id, paymentId, amt, paymentMethod, req.user.id);
+    ).run(session.id, paymentId, amt, paymentMethodNorm, req.user.id);
 
     // Reçu généré (métadonnées + contenu texte).
     db.prepare(
       `INSERT INTO receipts (payment_id, receipt_number, content) VALUES (?,?,?)`
     ).run(paymentId, receiptNumber, JSON.stringify({
       driver: `${driver.last_name} ${driver.first_name}`, amount: amt,
-      method: paymentMethod, date: pDate, time: pTime,
+      method: paymentMethodNorm, date: pDate, time: pTime,
     }));
 
     audit(req.user, 'enregistrement_versement', 'payment', paymentId,
-      { receiptNumber, amount: amt, method: paymentMethod, driverId, vehicleId });
+      { receiptNumber, amount: amt, method: paymentMethodNorm, driverId, vehicleId });
 
     // Mise à jour de l'échéance du chauffeur (versement partiel/complet/excédent).
     // Génération garantie de la ligne d'échéance du jour avant recalcul.
@@ -269,7 +271,7 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
     };
     const financier = db.prepare(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.code='financier' AND u.is_active=1 LIMIT 1`).get();
     alertPendingValidation(db, pendingRow, financier ? financier.id : null);
-    if (paymentMethod !== 'especes') {
+    if (paymentMethodNorm !== 'especes') {
       alertElectronicVerification(db, pendingRow, financier ? financier.id : null);
     }
     return paymentId;

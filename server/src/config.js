@@ -25,4 +25,8 @@ module.exports = {
   developer: 'SYAPTECH',
   currency: 'FCFA',
   timezone: 'Africa/Dakar',
+  // Identité visuelle — en-tête et pied de page de tous les documents générés.
+  devise: 'Votre partenaire de confiance, sur la route comme en affaire.',
+  address: 'KEUR MASSAR, ZONE MTOA',
+  phone: '78 485 03 03',
 };

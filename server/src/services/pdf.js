@@ -41,20 +41,26 @@ function baseDocument() {
   if (logo) {
     doc.image(logo, 48, 40, { width: 110, height: 64 });
   }
-  // En-tête
+  // En-tête : logo (gauche) + identité NTL (droite) + devise sous le séparateur.
   doc.fontSize(16).fillColor('#0f2e4c').font('Helvetica-Bold')
     .text(config.company, 190, 44, { align: 'right', width: 164 });
   doc.fontSize(12).font('Helvetica').fillColor('#555')
     .text(`${config.appName} — Système de gestion financière`, 190, 66, { align: 'right', width: 164 });
   // Séparateur
   doc.moveTo(48, 90).lineTo(547, 90).strokeColor('#0f2e4c').lineWidth(1.5).stroke();
+  // Devise officielle sous l'en-tête
+  doc.fontSize(9).fillColor('#555').font('Helvetica-Oblique')
+    .text(config.devise, 48, 96, { width: 499 });
   return doc;
 }
 
 function footer(doc) {
   doc.moveTo(48, 790).lineTo(547, 790).strokeColor('#cccccc').lineWidth(0.5).stroke();
+  // Pied de page identité NTL : adresse + contact + mention.
   doc.fontSize(8).fillColor('#888').font('Helvetica')
-    .text(`Document généré par ${config.developer} — ${config.appName}. Toute modification des écritures financières est tracée.`, 48, 796, { align: 'center', width: 499 });
+    .text(`${config.address} — CONTACT : ${config.phone}`, 48, 795, { align: 'left', width: 300 });
+  doc.fontSize(8).fillColor('#888').font('Helvetica')
+    .text(`Document généré par ${config.developer} — ${config.appName}. Toute modification des écritures financières est tracée.`, 48, 795, { align: 'right', width: 199 });
 }
 
 // Reçu de versement.
@@ -128,4 +134,50 @@ function reportPdf(title, columns, rows, meta) {
   return doc;
 }
 
-module.exports = { receiptPdf, reportPdf, ensureLogo };
+// PDF consolidé : plusieurs reçus dans un seul document (génération massive).
+function recusConsolidePdf(payments) {
+  const doc = baseDocument();
+  doc.fontSize(14).fillColor('#0f2e4c').font('Helvetica-Bold')
+    .text('REÇUS DE VERSEMENT — GÉNÉRATION PAR LOTS', 48, 105, { align: 'center', width: 499 });
+  doc.moveDown(0.4);
+  doc.fontSize(9).fillColor('#555').font('Helvetica')
+    .text(`${payments.length} reçu(s) généré(s) le ${new Date().toLocaleString('fr-FR')}`, { align: 'center' });
+  doc.moveDown(1);
+
+  const statusLabel = (s) => ({
+    valide: 'VALIDÉ DÉFINITIVEMENT', en_attente_validation: 'EN ATTENTE DU RESPONSABLE FINANCIER',
+    valide_caissier: 'PREMIERE VALIDATION — EN ATTENTE', rejete: 'REJETÉ',
+    annule: 'ANNULÉ', enregistre: 'ENREGISTRÉ',
+  })[s] || s;
+
+  const startY = 130;
+  payments.forEach((p, idx) => {
+    if (idx > 0) { doc.addPage(); }
+    doc.fontSize(12).fillColor('#0f2e4c').font('Helvetica-Bold')
+      .text(`REÇU N° ${p.receipt_number}`, 48, 105, { align: 'center', width: 499 });
+    doc.moveDown(0.5);
+    const rows = [
+      ['Date', `${p.payment_date} ${p.payment_time}`],
+      ['Chauffeur', p.driver_name || `${p.driver_last_name || ''} ${p.driver_first_name || ''}${p.driver_matricule ? ` (${p.driver_matricule})` : ''}` || '—'],
+      ['Véhicule', p.vehicle_registration ? `${p.vehicle_brand || ''} ${p.vehicle_model || ''} — ${p.vehicle_registration}` : '—'],
+      ['Unité', p.unit_name || '—'],
+      ['Montant', `${Number(p.amount).toLocaleString('fr-FR')} ${config.currency}`],
+      ['Moyen de paiement', (p.payment_method || '').toUpperCase()],
+      ['Caissier', p.cashier_name || '—'],
+      ['Référence', p.transaction_ref || '—'],
+      ['Statut', statusLabel(p.status)],
+    ];
+    for (const [k, v] of rows) {
+      doc.fontSize(10).fillColor('#333').font('Helvetica-Bold').text(`${k} :`, 48, doc.y + 2, { width: 150 });
+      doc.font('Helvetica').text(String(v), 200, doc.y - 10, { width: 349 });
+      doc.y += 20;
+    }
+    doc.moveDown(1.5);
+    doc.fontSize(8).fillColor('#999').font('Helvetica').text(`Signature ${config.developer} — ${config.appName}`);
+    footer(doc);
+  });
+  // Le consommateur doit appeler doc.end() après le pipe.
+  return doc;
+}
+
+module.exports = { receiptPdf, reportPdf, ensureLogo, recusConsolidePdf };

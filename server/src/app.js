@@ -42,6 +42,7 @@ function createApp() {
   app.use('/api/settings', securedRouter('./routes/settings'));
   app.use('/api/audit', securedRouter('./routes/audit'));
   app.use('/api/backups', securedRouter('./routes/backups'));
+  app.use('/api/documents', securedRouter('./routes/documents'));
 
   // Health
   app.get('/api/health', (req, res) => res.json({ ok: true, app: config.appName, developer: config.developer }));
@@ -63,11 +64,25 @@ function createApp() {
 
 // Supervision périodique : caisses non clôturées + retards + échéances du jour.
 function startSupervision() {
+  let lastAutoBackup = 0;
+  const AUTO_BACKUP_MS = 6 * 60 * 60 * 1000; // sauvegarde automatique toutes les 6 h
   const tick = () => {
     try {
       const db = getDb();
       const today = new Date().toISOString().slice(0, 10);
       runSupervisionJob(db);
+      // Sauvegarde automatique régulière de la base centrale (indépendante des
+      // exports utilisateurs, qui ne remplacent jamais la sauvegarde serveur).
+      if (Date.now() - lastAutoBackup > AUTO_BACKUP_MS) {
+        lastAutoBackup = Date.now();
+        try {
+          const { createBackup } = require('./services/backup');
+          const { dbBackup } = createBackup(db);
+          console.log('[backup] sauvegarde automatique :', dbBackup);
+        } catch (e) {
+          console.error('[backup] échec sauvegarde automatique :', e.message);
+        }
+      }
       // Génération automatique des échéances du jour au petit matin (si absentes).
       const count = db.prepare(`SELECT COUNT(*) AS c FROM daily_collections WHERE collection_date=?`).get(today).c;
       if (count === 0) generateDailyCollections(db, today);

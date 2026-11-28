@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api } from '../api.js';
-import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
+import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 
 const emptyForm = { vehicleIdentifier: '', registration: '', brand: '', model: '', type: 'camion', unitId: '', dailyTargetAmount: '', observations: '', status: 'en_service' };
 
@@ -110,22 +110,23 @@ export default function Vehicles() {
           </div>
           <div className="row">
             <Field label="Type">
-              <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                {TYPES.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
-              </select>
+              <SelectSearch value={form.type} onChange={(v) => setForm({ ...form, type: v })}
+                placeholder="Rechercher un type" options={TYPES.map((t) => ({ value: t.code, label: t.label }))} />
             </Field>
             <Field label="Unité">
-              <select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })}>
-                <option value="">—</option>
-                {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}              </select>
+              <SelectSearch value={form.unitId} onChange={(v) => setForm({ ...form, unitId: v })}
+                placeholder="Rechercher une unité" options={units.map((u) => ({ value: u.id, label: u.name }))} />
             </Field>
           </div>
           <div className="row">
             <Field label="Statut">
-              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option value="en_service">En service</option><option value="immobilise">Immobilisé</option>
-                <option value="maintenance">En maintenance</option><option value="hors_service">Hors service</option>
-              </select>
+              <SelectSearch value={form.status} onChange={(v) => setForm({ ...form, status: v })}
+                placeholder="Rechercher un statut" options={[
+                  { value: 'en_service', label: 'En service' },
+                  { value: 'immobilise', label: 'Immobilisé' },
+                  { value: 'maintenance', label: 'En maintenance' },
+                  { value: 'hors_service', label: 'Hors service' },
+                ]} />
             </Field>
             <Field label="Recette journalière (FCFA)"><input type="number" value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
           </div>

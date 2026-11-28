@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, fmtDateTime } from '../api.js';
-import { Card, Table, Badge, useAsync } from '../components/ui.jsx';
+import { Card, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 
 export default function Alerts() {
   const [scope, setScope] = useState('all');
@@ -19,10 +19,12 @@ export default function Alerts() {
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
       <Card title="Alertes de supervision" actions={
         <div className="flex">
-          <select value={scope} onChange={(e) => setScope(e.target.value)}>
-            <option value="all">Toutes les alertes</option>
-            <option value="mine">Mes alertes</option>
-          </select>
+          <SelectSearch value={scope} onChange={(v) => setScope(v)}
+            placeholder="Filtrer les alertes"
+            options={[
+              { value: 'all', label: 'Toutes les alertes' },
+              { value: 'mine', label: 'Mes alertes' },
+            ]} />
           <button className="btn secondary sm" onClick={markAll}>Marquer toutes comme lues</button>
         </div>
       }>

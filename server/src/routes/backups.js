@@ -1,8 +1,10 @@
 const express = require('express');
+const path = require('path');
+const fs = require('fs');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { audit } = require('../services/businessRules');
-const { createBackup, listBackups, restoreBackup } = require('../services/backup');
+const { createBackup, listBackups, latestBackup, restoreBackup, BACKUP_DIR } = require('../services/backup');
 
 const router = express.Router();
 router.use(authenticate);
@@ -17,6 +19,20 @@ router.post('/', requireRole('administrateur'), (req, res) => {
 
 router.get('/', requireRole('administrateur', 'pdg'), (req, res) => {
   res.json(listBackups());
+});
+
+// Dernière sauvegarde (pour synchronisation vers stockage indépendant).
+router.get('/latest', requireRole('administrateur', 'pdg'), (req, res) => {
+  res.json(latestBackup());
+});
+
+// Téléchargement d'une sauvegarde (administrateur — export sur son appareil).
+router.get('/:name/download', requireRole('administrateur'), (req, res) => {
+  const name = req.params.name;
+  if (!/^(ntl-caisse|pre-restore)-.*\.db$/.test(name)) return res.status(400).json({ error: 'Nom invalide' });
+  const file = path.join(BACKUP_DIR, name);
+  if (!fs.existsSync(file)) return res.status(404).json({ error: 'Sauvegarde introuvable' });
+  res.download(file, name);
 });
 
 // Restauration (administrateur uniquement). La restauration crée une sauvegarde

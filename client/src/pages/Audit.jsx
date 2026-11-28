@@ -18,7 +18,7 @@ export default function Audit() {
           { key: 'user', label: 'Utilisateur', render: (a) => a.user_name || a.actor_name || '—' },
           { key: 'action', label: 'Action' },
           { key: 'entity', label: 'Élément', render: (a) => `${a.entity_type || ''} ${a.entity_id || ''}` },
-          { key: 'trace', label: 'Trace', render: (a) => <code style={{ fontSize: 11 }}>{typeof a.trace === 'string' ? a.trace.slice(0, 80) : JSON.stringify(a.trace).slice(0, 80)}</code> },
+          { key: 'trace', label: 'Trace', render: (a) => <code style={{ fontSize: 11 }}>{(typeof a.trace === 'string' ? a.trace : JSON.stringify(a.trace ?? null)).slice(0, 80)}</code> },
         ]}
         empty="Aucune trace d'audit"
       />

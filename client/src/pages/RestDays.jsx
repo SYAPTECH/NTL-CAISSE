@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, fmtDate } from '../api.js';
-import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
+import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 
 export default function RestDays() {
   const [tab, setTab] = useState('rest');
@@ -101,18 +101,19 @@ export default function RestDays() {
         <Modal title="Enregistrer un jour de repos" onClose={() => setForm(null)}
           footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={saveRest}>Enregistrer</button></>}>
           <Field label="Chauffeur">
-            <select value={form.driverId} onChange={(e) => setForm({ ...form, driverId: e.target.value })}>
-              <option value="">—</option>
-              {drivers.map((d) => <option key={d.id} value={d.id}>{d.matricule} — {d.last_name} {d.first_name}</option>)}
-            </select>
+            <SelectSearch value={form.driverId} onChange={(v) => setForm({ ...form, driverId: v })}
+              placeholder="Rechercher un chauffeur (matricule, nom)"
+              options={[{ value: '', label: '—' }, ...drivers.map((d) => ({ value: d.id, label: `${d.matricule} — ${d.last_name} ${d.first_name}` }))]} />
           </Field>
           <div className="row">
             <Field label="Date"><input type="date" value={form.restDate} onChange={(e) => setForm({ ...form, restDate: e.target.value })} /></Field>
             <Field label="Nature">
-              <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
-                <option value="demande">Demande (à valider)</option>
-                <option value="prevu">Repos prévu</option>
-              </select>
+              <SelectSearch value={form.kind} onChange={(v) => setForm({ ...form, kind: v })}
+                placeholder="Rechercher une nature"
+                options={[
+                  { value: 'demande', label: 'Demande (à valider)' },
+                  { value: 'prevu', label: 'Repos prévu' },
+                ]} />
             </Field>
           </div>
           <Field label="Justification"><input value={form.justification || ''} onChange={(e) => setForm({ ...form, justification: e.target.value })} /></Field>
@@ -123,10 +124,9 @@ export default function RestDays() {
         <Modal title="Déclarer une absence" onClose={() => setAbsForm(null)}
           footer={<><button className="btn secondary" onClick={() => setAbsForm(null)}>Annuler</button><button className="btn" onClick={saveAbsence}>Enregistrer</button></>}>
           <Field label="Chauffeur">
-            <select value={absForm.driverId} onChange={(e) => setAbsForm({ ...absForm, driverId: e.target.value })}>
-              <option value="">—</option>
-              {drivers.map((d) => <option key={d.id} value={d.id}>{d.matricule} — {d.last_name} {d.first_name}</option>)}
-            </select>
+            <SelectSearch value={absForm.driverId} onChange={(v) => setAbsForm({ ...absForm, driverId: v })}
+              placeholder="Rechercher un chauffeur (matricule, nom)"
+              options={[{ value: '', label: '—' }, ...drivers.map((d) => ({ value: d.id, label: `${d.matricule} — ${d.last_name} ${d.first_name}` }))]} />
           </Field>
           <Field label="Date"><input type="date" value={absForm.absenceDate} onChange={(e) => setAbsForm({ ...absForm, absenceDate: e.target.value })} /></Field>
           <Field label="Motif"><textarea rows={2} value={absForm.reason} onChange={(e) => setAbsForm({ ...absForm, reason: e.target.value })} /></Field>

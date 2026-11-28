@@ -21,6 +21,7 @@ import Alerts from './pages/Alerts.jsx';
 import Settings from './pages/Settings.jsx';
 import Audit from './pages/Audit.jsx';
 import Backups from './pages/Backups.jsx';
+import BulkDocs from './pages/BulkDocs.jsx';
 
 const AuthCtx = createContext(null);
 export const useAuth = () => useContext(AuthCtx);
@@ -44,6 +45,7 @@ const NAV = [
     { to: '/cash', label: 'Caisses', icon: '🧾', roles: ['administrateur', 'direction', 'financier', 'caissier', 'pdg'] },
     { to: '/targets', label: 'Recettes & échéances', icon: '🎯', roles: ['administrateur', 'direction', 'financier', 'responsable_unite', 'pdg'] },
     { to: '/reports', label: 'Rapports', icon: '📈', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
+    { to: '/documents', label: 'Génération massive', icon: '📚', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
   ]},
   { group: 'Administration', items: [
     { to: '/users', label: 'Utilisateurs', icon: '🔐', roles: ['administrateur', 'direction', 'pdg'] },
@@ -201,6 +203,7 @@ export default function App() {
           <Route path="/payments" element={<Payments />} />
           <Route path="/cash" element={<Cash />} />
           <Route path="/reports" element={<Reports />} />
+          <Route path="/documents" element={<BulkDocs />} />
           <Route path="/alerts" element={<Alerts />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/audit" element={<Audit />} />

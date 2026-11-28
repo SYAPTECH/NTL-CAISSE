@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, fmtDate } from '../api.js';
-import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
+import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 
 const emptyForm = { matricule: '', lastName: '', firstName: '', phone: '', unitId: '', vehicleId: '', entryDate: new Date().toISOString().slice(0, 10), dailyTargetAmount: '', observations: '' };
 
@@ -52,10 +52,8 @@ export default function Drivers() {
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
       <Card title="Chauffeurs" actions={<button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Ajouter</button>}>
         <div className="toolbar">
-          <select value={filterUnit} onChange={(e) => setFilterUnit(e.target.value)} style={{ maxWidth: 220 }}>
-            <option value="">Toutes les unités</option>
-            {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
+          <SelectSearch value={filterUnit} onChange={(v) => setFilterUnit(v)} placeholder="Filtrer par unité"
+            options={[{ value: '', label: 'Toutes les unités' }, ...units.map((u) => ({ value: u.id, label: u.name }))]} />
           <input placeholder="Recherche (matricule, nom, téléphone)" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} />
         </div>
         <Table
@@ -91,17 +89,15 @@ export default function Drivers() {
           <div className="row">
             <Field label="Téléphone"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
             <Field label="Unité">
-              <select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })}>
-                <option value="">—</option>
-                {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-              </select>
+              <SelectSearch value={form.unitId} onChange={(v) => setForm({ ...form, unitId: v })}
+                placeholder="Rechercher une unité"
+                options={[{ value: '', label: '—' }, ...units.map((u) => ({ value: u.id, label: u.name }))]} />
             </Field>
           </div>
           <div className="row">
-            <Field label="Véhicule"><select value={form.vehicleId} onChange={(e) => setForm({ ...form, vehicleId: e.target.value })}>
-              <option value="">—</option>
-              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.registration} — {v.brand} {v.model}</option>)}
-            </select></Field>
+            <Field label="Véhicule"><SelectSearch value={form.vehicleId} onChange={(v) => setForm({ ...form, vehicleId: v })}
+              placeholder="Rechercher un véhicule (immatriculation, marque, modèle)"
+              options={[{ value: '', label: '—' }, ...vehicles.map((v) => ({ value: v.id, label: `${v.registration} — ${v.brand} ${v.model}` }))]} /></Field>
             <Field label="Recette journalière (FCFA)"><input type="number" value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
           </div>
           <Field label="Date d'entrée"><input type="date" value={form.entryDate} onChange={(e) => setForm({ ...form, entryDate: e.target.value })} /></Field>

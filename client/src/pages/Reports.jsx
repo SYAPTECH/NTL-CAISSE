@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, apiDownload, fmtMoney } from '../api.js';
-import { Card, Table, useAsync } from '../components/ui.jsx';
+import { Card, Table, useAsync, SelectSearch } from '../components/ui.jsx';
 
 export default function Reports() {
   const [type, setType] = useState('journalier_general');
@@ -45,9 +45,9 @@ export default function Reports() {
         <div className="row">
           <label className="field" style={{ minWidth: 200 }}>
             <span>Type de rapport</span>
-            <select value={type} onChange={(e) => setType(e.target.value)}>
-              {(types.data || []).map((t) => <option key={t.code} value={t.code}>{t.title}</option>)}
-            </select>
+            <SelectSearch value={type} onChange={(v) => setType(v)}
+              placeholder="Rechercher un rapport"
+              options={(types.data || []).map((t) => ({ value: t.code, label: t.title }))} />
           </label>
           <label className="field">
             <span>Date</span>

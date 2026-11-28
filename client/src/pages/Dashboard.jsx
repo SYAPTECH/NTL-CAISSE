@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, fmtMoney } from '../api.js';
-import { Card, useAsync, Badge } from '../components/ui.jsx';
+import { Card, useAsync, Badge, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 import BarChart, { HBar } from '../components/Chart.jsx';
 
@@ -45,12 +45,14 @@ export default function Dashboard() {
         actions={
           <div className="flex">
             <label className="muted" style={{ fontSize: 13 }}>Période :</label>
-            <select value={range} onChange={(e) => setRange(Number(e.target.value))}>
-              <option value={7}>7 jours</option>
-              <option value={14}>14 jours</option>
-              <option value={29}>29 jours</option>
-              <option value={59}>59 jours</option>
-            </select>
+            <SelectSearch value={range} onChange={(v) => setRange(Number(v))}
+              placeholder="Période"
+              options={[
+                { value: 7, label: '7 jours' },
+                { value: 14, label: '14 jours' },
+                { value: 29, label: '29 jours' },
+                { value: 59, label: '59 jours' },
+              ]} />
           </div>
         }>
         {isPdg && <div className="pdg-banner" style={{ marginBottom: 12 }}>🔒 Supervision en temps réel — vue lecture seule.</div>}
