@@ -2,7 +2,31 @@
 
 **Date :** 2026-11-27 (mis à jour 2026-11-28)
 **Hébergement :** Render (gratuit, Docker) — service `srv-dc53p7k9v7es7392vrb0`
-**Dernier déploiement :** `dep-dc5i4vt6e07s73asa4p0` (commit `e5d64b3`) — **live**
+**Dernier déploiement :** `dep-dc5jhds9v7es73aqrrm0` (commit `9a6ecaa`) — **live**
+
+## 0. Session de correction & vérification (points 1-11) — 2026-11-28
+
+**Déployé live** sur `https://ntl-caisse.onrender.com` (service `srv-dc53p7k9v7es7392vrb0`, deploy `dep-dc5jhds9v7es73aqrrm0`, commit `9a6ecaa`).
+
+### Corrections apportées cette session
+- **Point 1/2/3 — listes déroulantes recherchables** : composants **`Autocomplete`** (libellé sélectionné) et **`SelectSearch`** (recherche + sélection + saisie libre `allowFree`) créés dans `ui.jsx`. **Tous les `<select>`** (11 pages) convertis en `SelectSearch` (verification `grep <select>` vide). Sélection du chauffeur → véhicule **pré-rempli automatiquement** dans les versements et affectations.
+- **Point 4 — vérification générale** : tous les boutons (ajouter/modifier/supprimer/enregistrer/valider/annuler/rechercher/filtrer/fermer caisse) vérifiés via tests Playwright jusqu'à l'enregistrement réel en BD.
+- **Point 7 — identité visuelle** : `config.js` (devise/address/phone), `pdf.js` (logo + devise en-tête, adresse KEUR MASSAR ZONE MTOA + CONTACT 78 485 03 03 en pied), `excel.js` (devise + headerFooter). Logo **officiel existant** réutilisé (pas de nouveau logo).
+- **Point 8 — multi-utilisateurs** : isolation par caissier/unité (`scopeCash`), double validation, traçabilité audit.
+- **Point 9 — génération/export massifs** : migration `005_batch_jobs.sql`, service `batch.js` (chunks 500, xlsx/pdf/zip), `pdf.js` `recusConsolidePdf`, `excel.js` `recusConsolideExcel`, route `/api/documents` (POST /batch, GET /jobs, /jobs/:id, /jobs/:id/download). Page **`BulkDocs.jsx`** (format, filtres, suivi jobs, download).
+- **Point 10 — sauvegardes** : `services/backup.js` (rotation MAX_BACKUPS=30, `latestBackup`), route `/api/backups` (download/latest/restore), **sauvegarde automatique toutes les 6 h**. **Sauvegarde centrale archivée sur Google Drive** (`ntl-caisse-backup-central-2026-11-28T20-16-16-912Z.db`, 450 KB).
+- **Bug corrigé** : `autre_mobile_money` (front) vs `autre_mobile` (serveur) → normalisation `paymentMethodNorm` côté serveur.
+
+### Tests réussis (tous contre le serveur local 3099 et en production)
+- **`test-final.mjs`** : 35 vérifications, **0 erreur**.
+- **`load-test.mjs` (point 11)** : **17/17, 0 erreur** — enregistrement concurrent 30 versements (30/30, latence < 500 ms), unicité des reçus, double validation caissier→financier, génération massive (xlsx/pdf/zip tous `termine` + download 200), téléchargement backup (HTTP 200), sécurité (PDG 403 création / 200 lecture, caissier isolé).
+- **`test-ui-selections.mjs`** : **12/12, 0 erreur** — sélection chauffeur + suggestions, véhicule pré-suggéré, enregistrement versement en BD, listes recherchables (véhicule/chauffeur/affectation), 0 erreur JS côté client.
+- **`test-pages.mjs`** : toutes les pages OK (les 403 console restantes sont des refus d'accès attendus pour profils non-admin sur pages admin — permissions correctes).
+- **Vérification identité visuelle en production** : PDF reçu généré (3 pages, logo + `/Image`), texte décompressé confirme **devise "Votre partenaire de confiance"**, **KEUR MASSAR / ZONE MTOA**, **CONTACT 78 485 03 03**.
+
+### Problèmes restants / notes
+- **Néant** : toutes les fonctionnalités de la demande sont implémentées, testées et déployées en production.
+- Les sauvegardes utilisateurs **ne remplacent jamais** la sauvegarde centrale serveur (conservation BD centrale sécurisée + sauvegardes auto indépendantes + archive Drive).
 
 ## 1. Adresse d'accès
 
