@@ -19,7 +19,10 @@ RUN npm install --omit=dev
 
 # Dépendances + build client (Vite nécessite les devDependencies)
 COPY client/package.json client/package-lock.json* ./client/
-RUN cd client && npm install && npm run build
+RUN cd client && npm install
+# Copier les sources du client (index.html, vite.config.js, src/, public/)
+COPY client/ ./client/
+RUN cd client && npm run build
 
 # ---- Étape de runtime ----
 FROM node:22-bookworm-slim AS runtime
