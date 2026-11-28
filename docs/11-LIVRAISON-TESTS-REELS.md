@@ -1,4 +1,4 @@
-# NTL CAISSE — LIVRAISON POUR TESTS RÉELS
+# NTL GESTION CAISSE — LIVRAISON POUR TESTS RÉELS
 
 **Date** : 27 novembre 2026 · **Version** : 1.0.0 · **Développeur** : SYAPTECH
 **Statut** : ✅ Application **terminée, testée, livrée** pour tests avec de vrais utilisateurs.

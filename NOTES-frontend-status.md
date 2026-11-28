@@ -1,4 +1,4 @@
-# NTL CAISSE — Statut global (après phase déploiement/sécurité)
+# NTL GESTION CAISSE — Statut global (après phase déploiement/sécurité)
 
 ## État : COMPLET — tout livré et vérifié
 

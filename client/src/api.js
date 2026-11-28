@@ -1,4 +1,4 @@
-// Client API NTL CAISSE — gestion du token, requêtes sécurisées.
+// Client API NTL GESTION CAISSE — gestion du token, requêtes sécurisées.
 const TOKEN_KEY = 'ntl_access';
 const REFRESH_KEY = 'ntl_refresh';
 

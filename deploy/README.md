@@ -1,8 +1,8 @@
-# NTL CAISSE — Déploiement & Séparation démo/réel
+# NTL GESTION CAISSE — Déploiement & Séparation démo/réel
 
 ## 1. Séparation des données : démo vs production
 
-NTL CAISSE utilise **deux bases SQLite distinctes** pour que les données de démonstration ne soient jamais confondues avec les données réelles.
+NTL GESTION CAISSE utilise **deux bases SQLite distinctes** pour que les données de démonstration ne soient jamais confondues avec les données réelles.
 
 | Base | Fichier | Usage | Variable |
 |------|---------|-------|----------|
@@ -92,7 +92,7 @@ sudo systemctl start ntl-caisse
 
 ```bash
 curl -s http://127.0.0.1:3000/api/health
-# → {"ok":true,"app":"NTL CAISSE","developer":"SYAPTECH"}
+# → {"ok":true,"app":"NTL GESTION CAISSE","developer":"SYAPTECH"}
 
 curl -sI https://ntl-caisse.example.com | head -5
 # → 200 HTTP/2 + headers HSTS

@@ -1,5 +1,5 @@
 # ============================================================
-# NTL CAISSE — Configuration Render
+# NTL GESTION CAISSE — Configuration Render
 # ============================================================
 # Déploiement sur Render (plan gratuit). Un seul service web :
 # Express sert l'API (/api/*) et le frontend statique (client/dist).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# NTL CAISSE — Tests de Livraison Finale (orchestrateur)
+# NTL GESTION CAISSE — Tests de Livraison Finale (orchestrateur)
 # ============================================================
 set -u
 cd "$(dirname "$0")/.."
@@ -25,7 +25,7 @@ get_token() {
 }
 
 echo "========================================"
-echo "  NTL CAISSE — Tests Finals (shell)"
+echo "  NTL GESTION CAISSE — Tests Finals (shell)"
 echo "========================================"
 
 # --- 0. Serveur actif sous PM2 ---

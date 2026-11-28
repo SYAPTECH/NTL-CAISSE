@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# NTL CAISSE — Sauvegarde automatique (cron / manuel)
+# NTL GESTION CAISSE — Sauvegarde automatique (cron / manuel)
 # ============================================================
 # Installer en cron (quotidien à 2h du matin) :
 #   0 2 * * * /var/www/ntl-caisse/deploy/backup.sh >> /var/log/ntl-backup.log 2>&1
@@ -18,7 +18,7 @@ ARCHIVE="$BACKUP_DIR/ntl-caisse-$STAMP.tar.gz"
 
 mkdir -p "$BACKUP_DIR"
 
-echo "[$(date)] Sauvegarde NTL CAISSE..."
+echo "[$(date)] Sauvegarde NTL GESTION CAISSE..."
 
 # Vérifier que la base existe
 [ -f "$DB_FILE" ] || { echo "✗ Base introuvable : $DB_FILE"; exit 1; }

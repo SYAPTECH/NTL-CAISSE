@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# NTL CAISSE — Installation automatisée (Google Cloud Always Free)
+# NTL GESTION CAISSE — Installation automatisée (Google Cloud Always Free)
 # ============================================================
 # Exécuter sur la VM GCP (Ubuntu/Debian) via SSH.
 # Installe : Node 22 LTS, déps, build client, secrets, base,
@@ -22,7 +22,7 @@ DOMAIN="${NTL_DOMAIN:-ntlcaisse.com}"
 PACKAGE="${NTL_PACKAGE:-}"
 
 echo "=============================================="
-echo "  NTL CAISSE — Installation Google Cloud"
+echo "  NTL GESTION CAISSE — Installation Google Cloud"
 echo "  Racine : $ROOT | Domaine : $DOMAIN"
 echo "=============================================="
 

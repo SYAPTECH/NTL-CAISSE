@@ -1,13 +1,13 @@
-# NTL CAISSE
+# NTL GESTION CAISSE
 
-**Application de gestion financière et opérationnelle** pour **Ndaw Transport Logistique (NTL)**.
+**Application de gestion financière et opérationnelle** pour **NDAW TRANSPORTS LOGISTIQUE (NTL)**.
 
 **Développé par SYAPTECH** — application réelle, opérationnelle, sécurisée, déployable
 (pas une démonstration).
 
 ## Synthèse
 
-NTL CAISSE gère les recettes des chauffeurs, les caisses individuelles, la
+NTL GESTION CAISSE gère les recettes des chauffeurs, les caisses individuelles, la
 **double validation obligatoire** des versements, les affectations/remplacements
 de véhicules, les jours de repos, les objectifs de recettes, le tableau de
 bord de direction, les rapports (PDF/Excel) et un journal d'audit immuable.
@@ -107,4 +107,4 @@ bash scripts/test-all.sh   # → 78 réussis, 0 échoués
 
 ## Licence / crédits
 
-© SYAPTECH — pour Ndaw Transport Logistique.
+© SYAPTECH — pour NDAW TRANSPORTS LOGISTIQUE.

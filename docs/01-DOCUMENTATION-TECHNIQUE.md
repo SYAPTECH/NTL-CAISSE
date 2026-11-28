@@ -1,6 +1,6 @@
-# NTL CAISSE — Documentation Technique
+# NTL GESTION CAISSE — Documentation Technique
 
-**Client** : Ndaw Transport Logistique (NTL)
+**Client** : NDAW TRANSPORTS LOGISTIQUE (NTL)
 **Développeur** : SYAPTECH
 **Date** : 2026-11-27
 

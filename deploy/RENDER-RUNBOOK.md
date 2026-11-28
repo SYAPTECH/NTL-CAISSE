@@ -1,4 +1,4 @@
-# NTL CAISSE — Déploiement sur Render (gratuit)
+# NTL GESTION CAISSE — Déploiement sur Render (gratuit)
 
 **Choix d'hébergement : Render (plan gratuit)**
 
@@ -77,7 +77,7 @@ pousser le projet.
 cd ntl-caisse
 git init
 git add -A
-git commit -m "NTL CAISSE — déploiement Render"
+git commit -m "NTL GESTION CAISSE — déploiement Render"
 git branch -M main
 git remote add origin https://github.com/<VOTRE-NOM>/<NOM-REPO>.git
 git push -u origin main
@@ -97,8 +97,8 @@ git push -u origin main
 6. À la fin, Render donne une **URL** :
    `https://ntl-caisse-<xxx>.onrender.com`
 
-**Vérifier** : ouvrir `https://ntl-caisse-<xxx>.onrender.com/api/health`
-→ doit répondre `{"ok":true,"app":"NTL CAISSE","developer":"SYAPTECH"}`.
+**Vérifier** : ouvrir `https://ntl-caisse.onrender.com/api/health`
+→ doit répondre `{"ok":true,"app":"NTL GESTION CAISSE","developer":"SYAPTECH"}`.
 
 ### 3. Configurer le keep-alive (anti-veille) — étape CRITIQUE
 
@@ -106,13 +106,24 @@ C'est ce qui maintient le serveur **actif 24h/24** sur le plan gratuit.
 
 1. Créer un compte **UptimeRobot** (gratuit, pas de carte) :
    **https://uptimerobot.com/signUp**
-2. Dans UptimeRobot, ajouter un **monitor** :
-   - **Type** : HTTP(s)
-   - **URL** : `https://ntl-caisse-<xxx>.onrender.com/api/health`
-   - **Intervalle** : **5 minutes** (délai < 15 min de veille de Render)
-   - **Notifications** : optional (email)
-3. Activer. Le monitor envoie une requête toutes les 5 min → le serveur
-   reste chaud et **ne se met pratiquement jamais en veille**.
+2. Dans UptimeRobot → **Add New Monitor**, remplir exactement :
+
+   | Champ | Valeur à copier |
+   |---|---|
+   | **Monitor Type** | **HTTP(s)** |
+   | **Monitor URL** | `https://ntl-caisse.onrender.com/api/health` |
+   | **Friendly Name** | `NTL GESTION CAISSE — keep-alive` |
+   | **Check Interval** | **5 minutes** (délai < 15 min de veille de Render) |
+   | **Monitor Keyword** | `NTL GESTION CAISSE` (le monitor ne considère l'uptime que si cette marque est présente dans la réponse) |
+   | **Monitor HTTP Method** | `GET` |
+   | **Notifications** | optional (email) |
+
+3. **Activer** le monitor. Il envoie une requête `GET /api/health` toutes les
+   5 min → le serveur reste chaud et **ne se met pratiquement jamais en veille**.
+
+> ✅ **Vérification** : après activation, dans UptimeRobot le statut doit être
+> **UP**. Une requête `curl https://ntl-caisse.onrender.com/api/health` doit
+> retourner `{"ok":true,"app":"NTL GESTION CAISSE","developer":"SYAPTECH"}`.
 
 > ⚠️ Sans ce keep-alive, le serveur se mettrait en veille au bout de 15 min
 > d'inactivité et subirait un démarrage à froid à chaque demande. Le

@@ -1,6 +1,6 @@
-# NTL CAISSE — Liste des Fonctionnalités Testées
+# NTL GESTION CAISSE — Liste des Fonctionnalités Testées
 
-**Ndaw Transport Logistique** — édité par **SYAPTECH**
+**NDAW TRANSPORTS LOGISTIQUE** — édité par **SYAPTECH**
 **Date** : 2026-11-27
 
 ## Authentication & sécurité

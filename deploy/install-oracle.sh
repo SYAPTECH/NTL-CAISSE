@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# NTL CAISSE — Installation automatisée (Oracle Cloud Always Free)
+# NTL GESTION CAISSE — Installation automatisée (Oracle Cloud Always Free)
 # ============================================================
 # Exécuter sur la VM Oracle Cloud comme utilisateur avec sudo.
 # Installe : Node 22 LTS, déps, build client, secrets, base, PM2,
@@ -22,7 +22,7 @@ DOMAIN="${NTL_DOMAIN:-ntlcaisse.com}"
 PACKAGE="${NTL_PACKAGE:-}"
 
 echo "=============================================="
-echo "  NTL CAISSE — Installation Oracle Cloud"
+echo "  NTL GESTION CAISSE — Installation Oracle Cloud"
 echo "  Racine : $ROOT | Domaine : $DOMAIN"
 echo "=============================================="
 

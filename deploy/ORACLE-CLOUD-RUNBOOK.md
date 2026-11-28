@@ -1,4 +1,4 @@
-# NTL CAISSE — Déploiement sur Oracle Cloud Always Free
+# NTL GESTION CAISSE — Déploiement sur Oracle Cloud Always Free
 
 **Choix d'hébergement : Oracle Cloud Always Free** (après comparaison)
 
@@ -159,7 +159,7 @@ hors du serveur. Synchroniser les archives :
 
 ```bash
 curl -s https://ntl-caisse.example.com/api/health
-# → {"ok":true,"app":"NTL CAISSE","developer":"SYAPTECH"}
+# → {"ok":true,"app":"NTL GESTION CAISSE","developer":"SYAPTECH"}
 
 sudo systemctl status ntl-caisse   # si systemd ; sinon pm2 status
 node_modules/.bin/pm2 status

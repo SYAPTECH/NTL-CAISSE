@@ -1,4 +1,4 @@
-// Tests obligatoires NTL CAISSE — 30 scénarios du cahier des charges.
+// Tests obligatoires NTL GESTION CAISSE — 30 scénarios du cahier des charges.
 // Usage : BASE=http://127.0.0.1:3000/api node scripts/run-tests.js
 const BASE = process.env.BASE || 'http://127.0.0.1:3000/api';
 
@@ -33,7 +33,7 @@ const stamp = Date.now().toString().slice(-6);
 const today = new Date().toISOString().slice(0, 10);
 
 (async () => {
-  console.log('=== TESTS NTL CAISSE (SYAPTECH) ===\n');
+  console.log('=== TESTS NTL GESTION CAISSE (SYAPTECH) ===\n');
 
   // ---------- connexions
   console.log('[Connexions et rôles]');

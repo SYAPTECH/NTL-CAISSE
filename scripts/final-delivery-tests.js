@@ -1,5 +1,5 @@
 /**
- * NTL CAISSE — Tests de Livraison Finale
+ * NTL GESTION CAISSE — Tests de Livraison Finale
  * ============================================================
  * Vérifications de la mission finale :
  *  1. Multi-appareils : connexions simultanées de plusieurs caissiers
@@ -40,7 +40,7 @@ const today = new Date().toISOString().slice(0, 10);
 
 (async () => {
   console.log('========================================');
-  console.log('  NTL CAISSE — Tests de Livraison Finale');
+  console.log('  NTL GESTION CAISSE — Tests de Livraison Finale');
   console.log('========================================\n');
 
   // ---- 1. Multi-appareils : connexions simultanées ----

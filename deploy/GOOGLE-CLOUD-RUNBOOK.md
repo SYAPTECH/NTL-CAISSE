@@ -1,10 +1,10 @@
-# NTL CAISSE — Déploiement sur Google Cloud (GCP) Always Free
+# NTL GESTION CAISSE — Déploiement sur Google Cloud (GCP) Always Free
 
 **Choix d'hébergement : Google Cloud Platform (GCP) Always Free**
 
 > **Pourquoi le changement ?** Oracle Cloud **ne permet pas l'inscription depuis le Sénégal**
 > (restrictions géographiques). GCP est **accessible depuis le Sénégal**, offre un
-> plan **gratuit à vie** avec **root complet**, et est adapté à NTL CAISSE.
+> plan **gratuit à vie** avec **root complet**, et est adapté à NTL GESTION CAISSE.
 
 ## Le plan gratuit GCP (à vie, sans date d'expiration)
 
@@ -19,7 +19,7 @@
 
 ⚠️ **À savoir :**
 - La VM gratuite **doit** être dans une région US (`us-*`). Elle ne se met **pas en veille**.
-- **1 Go RAM** est serré mais suffisant pour NTL CAISSE (API ~80 Mo + nginx ~15 Mo).
+- **1 Go RAM** est serré mais suffisant pour NTL GESTION CAISSE (API ~80 Mo + nginx ~15 Mo).
 - **1 Go/mois de sortie réseau** : pour une caisse locale à faible trafic, c'est suffisant.
 - **Délai depuis le Sénégal** : la VM étant en région US, le délai est d'environ 150–200 ms.
   Utilisable, mais pas optimal. C'est le meilleur plan **gratuit à vie + root + 24h/24**
@@ -93,7 +93,7 @@ ssh ubuntu@<IP-EXT>
 (Si vous n'avez pas de terminal local, GCP propose un **« SSH » intégré** dans la
 console — cliquer sur **SSH** à côté de l'instance, ça ouvre un terminal web.)
 
-### 4. Installer NTL CAISSE (installateur automatique)
+### 4. Installer NTL GESTION CAISSE (installateur automatique)
 
 Sur la VM, télécharger le paquet puis lancer l'installateur :
 
@@ -129,7 +129,7 @@ L'installateur gère **automatiquement** :
 
 ```bash
 curl -s https://ntlcaisse.com/api/health
-# → {"ok":true,"app":"NTL CAISSE","developer":"SYAPTECH"}
+# → {"ok":true,"app":"NTL GESTION CAISSE","developer":"SYAPTECH"}
 ```
 
 ## Pare-feu / sécurité

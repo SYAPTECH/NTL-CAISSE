@@ -1,4 +1,4 @@
-# NTL CAISSE — Mémo de test externe
+# NTL GESTION CAISSE — Mémo de test externe
 
 **Date** : 27 novembre 2026 · **Version** : 1.0.0 · **Développeur** : SYAPTECH
 **État** : Application terminée, **livrée pour tests externes**. Serveur en mode **production** (SPA + API + PWA sur un même port).
@@ -14,7 +14,7 @@ https://3000-im01xfcxuyexsrm6vy503.e2b.app
 ```
 
 - Une seule URL : **interface + API + PWA** sont servies par le même serveur.
-- **Installable** : fonction « Ajouter à l'écran d'accueil » → application NTL CAISSE (PWA), accessible hors connexion en lecture.
+- **Installable** : fonction « Ajouter à l'écran d'accueil » → application NTL GESTION CAISSE (PWA), accessible hors connexion en lecture.
 - Le serveur est supervisé (PM2 + heartbeats) et l'API répond `/api/health` = 200.
 
 ## 2. Identifiants de test

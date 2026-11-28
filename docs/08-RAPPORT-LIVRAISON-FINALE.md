@@ -1,11 +1,11 @@
-# NTL CAISSE — Rapport de Livraison Finale
+# NTL GESTION CAISSE — Rapport de Livraison Finale
 
-**Ndaw Transport Logistique** — édité par **SYAPTECH**
+**NDAW TRANSPORTS LOGISTIQUE** — édité par **SYAPTECH**
 **Date** : 2026-11-27
 
 ## 1. État de la livraison
 
-NTL CAISSE est **entièrement fonctionnelle, sécurisée, testée** et prête pour les
+NTL GESTION CAISSE est **entièrement fonctionnelle, sécurisée, testée** et prête pour les
 tests utilisateurs. Aucune fonctionnalité opérationnelle n'a été retirée.
 
 ## 2. Finalisation de l'application
@@ -122,7 +122,7 @@ persistent et **aucune date d'expiration**.
 
 ## 9. Conclusion
 
-NTL CAISSE est livrée **fonctionnelle, sécurisée, testée**, avec synchronisation
+NTL GESTION CAISSE est livrée **fonctionnelle, sécurisée, testée**, avec synchronisation
 hors-ligne, sauvegardes, supervision automatique et une architecture de
 déploiement prête pour Oracle Cloud Always Free. Les **tests sont concluants**
 (101 vérifications au total, 0 échec). L'application est prête pour les tests

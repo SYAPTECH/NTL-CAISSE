@@ -1,6 +1,6 @@
-# NTL CAISSE — Notice Courte d'Utilisation
+# NTL GESTION CAISSE — Notice Courte d'Utilisation
 
-**Ndaw Transport Logistique** — édité par **SYAPTECH**
+**NDAW TRANSPORTS LOGISTIQUE** — édité par **SYAPTECH**
 
 ## Accès
 

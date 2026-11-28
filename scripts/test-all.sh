@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Suite de test complète NTL CAISSE : réinitialisation de la base de test,
+# Suite de test complète NTL GESTION CAISSE : réinitialisation de la base de test,
 # démarrage du serveur, exécution des 30 scénarios obligatoires.
 set -e
 cd "$(dirname "$0")/.."

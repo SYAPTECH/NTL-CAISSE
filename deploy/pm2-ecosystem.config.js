@@ -1,5 +1,5 @@
 /**
- * NTL CAISSE — Écosystème PM2
+ * NTL GESTION CAISSE — Écosystème PM2
  * ============================================================
  * Gère le serveur API avec :
  *  - Redémarrage automatique après un crash (autorestart)

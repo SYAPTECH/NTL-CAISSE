@@ -1,8 +1,8 @@
-# NTL CAISSE — Guide d'Installation
+# NTL GESTION CAISSE — Guide d'Installation
 
-**Ndaw Transport Logistique** — édité par **SYAPTECH**
+**NDAW TRANSPORTS LOGISTIQUE** — édité par **SYAPTECH**
 
-Ce guide permet d'installer NTL CAISSE sur un serveur Linux (Ubuntu/Debian)
+Ce guide permet d'installer NTL GESTION CAISSE sur un serveur Linux (Ubuntu/Debian)
 et de le rendre accessible en HTTPS.
 
 ## Prérequis

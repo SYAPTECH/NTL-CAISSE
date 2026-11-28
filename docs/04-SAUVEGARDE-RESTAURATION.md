@@ -1,6 +1,6 @@
-# NTL CAISSE — Procédures de Sauvegarde et Restauration
+# NTL GESTION CAISSE — Procédures de Sauvegarde et Restauration
 
-**Ndaw Transport Logistique** — édité par **SYAPTECH**
+**NDAW TRANSPORTS LOGISTIQUE** — édité par **SYAPTECH**
 
 ## 1. Architecture des données
 

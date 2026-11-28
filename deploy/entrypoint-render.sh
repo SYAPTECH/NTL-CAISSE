@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# NTL CAISSE — Point d'entrée Render
+# NTL GESTION CAISSE — Point d'entrée Render
 # ============================================================
 # 1) S'assurer que les dossiers de données existent.
 # 2) Initialiser la base SI elle est vide (premier déploiement).

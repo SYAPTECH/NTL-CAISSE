@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# NTL CAISSE — Supervision 24h/24 (Health Check + Keep-Alive)
+# NTL GESTION CAISSE — Supervision 24h/24 (Health Check + Keep-Alive)
 # ============================================================
 # Vérifie la santé de l'application toutes les 5 minutes :
 #   1. Health check HTTP /api/health

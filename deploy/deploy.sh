@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# NTL CAISSE — Script de déploiement de production
+# NTL GESTION CAISSE — Script de déploiement de production
 # ============================================================
 # Utilisation :
 #   ./deploy/deploy.sh [--env production] [--reset-db]
@@ -21,7 +21,7 @@ RESET_DB="false"
 [ "${1:-}" = "--reset-db" ] && RESET_DB="true"
 
 echo "============================================"
-echo "  NTL CAISSE — Déploiement ($ENV)"
+echo "  NTL GESTION CAISSE — Déploiement ($ENV)"
 echo "  Racine : $ROOT"
 echo "============================================"
 

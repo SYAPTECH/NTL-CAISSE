@@ -11,7 +11,7 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "NTL CAISSE — application professionnelle de gestion financière (SYAPTECH)",
+  "description": "NTL GESTION CAISSE — application professionnelle de gestion financière (SYAPTECH)",
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^12.11.1",

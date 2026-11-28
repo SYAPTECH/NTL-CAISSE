@@ -1,6 +1,6 @@
-# NTL CAISSE — Rapport de Test
+# NTL GESTION CAISSE — Rapport de Test
 
-**Ndaw Transport Logistique** — édité par **SYAPTECH**
+**NDAW TRANSPORTS LOGISTIQUE** — édité par **SYAPTECH**
 **Date** : 2026-11-27
 **Environnement** : Node.js 20 / SQLite (WAL) / React (Vite)
 

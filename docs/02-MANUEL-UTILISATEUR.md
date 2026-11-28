@@ -1,8 +1,8 @@
-# NTL CAISSE — Manuel Utilisateur
+# NTL GESTION CAISSE — Manuel Utilisateur
 
-**Ndaw Transport Logistique** — édité par **SYAPTECH**
+**NDAW TRANSPORTS LOGISTIQUE** — édité par **SYAPTECH**
 
-NTL CAISSE est l'application de gestion financière et opérationnelle de NTL.
+NTL GESTION CAISSE est l'application de gestion financière et opérationnelle de NTL.
 Elle permet d'enregistrer les recettes des chauffeurs, de gérer les caisses,
 d'effectuer la double validation des versements et de produire les rapports.
 
