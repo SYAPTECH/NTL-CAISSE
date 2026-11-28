@@ -45,7 +45,7 @@ router.post('/roles', requireRole('administrateur'), (req, res) => {
   res.status(201).json({ id: role.id, code, name });
 });
 
-// Liste des utilisateurs
+// Liste des utilisateurs (les comptes supprimés sont exclus des listes actives).
 router.get('/', requireRole('administrateur', 'direction', 'responsable_unite', 'pdg'), (req, res) => {
   const db = getDb();
   const rows = db.prepare(
@@ -55,9 +55,25 @@ router.get('/', requireRole('administrateur', 'direction', 'responsable_unite', 
      FROM users u
      JOIN roles r ON r.id = u.role_id
      LEFT JOIN units un ON un.id = u.unit_id
+     WHERE u.deleted_at IS NULL
      ORDER BY u.id`
   ).all();
   res.json(rows);
+});
+
+// Suppression logique d'un compte (administrateur) — l'historique (audit,
+// versements) est conservé ; le compte disparaît des listes et ne peut plus
+// se connecter. Aucune donnée financière n'est détruite.
+router.delete('/:id', requireRole('administrateur'), (req, res) => {
+  const db = getDb();
+  const user = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
+  if (!user) return res.status(404).json({ error: 'Utilisateur introuvable' });
+  if (user.deleted_at) return res.status(409).json({ error: 'Utilisateur déjà supprimé' });
+  if (user.id === req.user.id) return res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte' });
+  db.prepare(`UPDATE users SET deleted_at=datetime('now'), is_active=0, updated_at=datetime('now') WHERE id=?`).run(user.id);
+  db.prepare('DELETE FROM refresh_tokens WHERE user_id=?').run(user.id);
+  audit(req.user, 'suppression_utilisateur', 'user', user.id, { username: user.username });
+  res.json({ ok: true, status: 'supprime' });
 });
 
 // Création d'un compte (administrateur) : nom complet + numéro de caisse + photo.

@@ -7,10 +7,11 @@ const router = express.Router();
 router.use(authenticate);
 
 // Liste des chauffeurs avec filtres (unité, statut, recherche)
+// Les chauffeurs supprimés sont exclus des listes actives (historique conservé).
 router.get('/', (req, res) => {
   const db = getDb();
   const { unitId, status, q } = req.query;
-  const where = [];
+  const where = ['d.deleted_at IS NULL'];
   const args = [];
   if (unitId) { where.push('d.unit_id = ?'); args.push(unitId); }
   if (status) { where.push('d.status = ?'); args.push(status); }
@@ -123,6 +124,22 @@ router.post('/:id/:action', requireRole('administrateur', 'direction', 'responsa
   db.prepare(`UPDATE drivers SET status=?, updated_at=datetime('now') WHERE id=?`).run(newStatus, d.id);
   audit(req.user, action === 'desactiver' ? 'desactivation_chauffeur' : 'reactivation_chauffeur', 'driver', d.id);
   res.json({ ok: true, status: newStatus });
+});
+
+// Suppression logique du chauffeur (historique des versements conservé).
+router.delete('/:id', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
+  const db = getDb();
+  const d = db.prepare('SELECT * FROM drivers WHERE id=?').get(req.params.id);
+  if (!d) return res.status(404).json({ error: 'Chauffeur introuvable' });
+  if (d.deleted_at) return res.status(409).json({ error: 'Chauffeur déjà supprimé' });
+  if (req.user.role_code === 'responsable_unite' && d.unit_id !== req.user.unit_id) {
+    return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
+  }
+  db.prepare(`UPDATE drivers SET deleted_at=datetime('now'), status='demissionne', updated_at=datetime('now') WHERE id=?`).run(d.id);
+  // Détacher le véhicule courant (historique d'affectation conservé).
+  db.prepare(`UPDATE vehicles SET current_driver_id=NULL, updated_at=datetime('now') WHERE current_driver_id=?`).run(d.id);
+  audit(req.user, 'suppression_chauffeur', 'driver', d.id, { matricule: d.matricule });
+  res.json({ ok: true, status: 'supprime' });
 });
 
 module.exports = router;

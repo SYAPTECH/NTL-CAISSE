@@ -23,7 +23,8 @@ router.get('/modeles', (req, res) => {
 router.get('/', (req, res) => {
   const db = getDb();
   const { unitId, status, q } = req.query;
-  const where = [];
+  // Les véhicules supprimés sont exclus des listes actives (historique conservé).
+  const where = ['v.deleted_at IS NULL'];
   const args = [];
   if (unitId) { where.push('v.unit_id = ?'); args.push(unitId); }
   if (status) { where.push('v.status = ?'); args.push(status); }
@@ -117,6 +118,22 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
   );
   audit(req.user, 'modification_vehicule', 'vehicle', v.id, { status, unitId });
   res.json({ ok: true });
+});
+
+// Suppression logique du véhicule (historique des versements et affectations conservé).
+router.delete('/:id', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
+  const db = getDb();
+  const v = db.prepare('SELECT * FROM vehicles WHERE id=?').get(req.params.id);
+  if (!v) return res.status(404).json({ error: 'Véhicule introuvable' });
+  if (v.deleted_at) return res.status(409).json({ error: 'Véhicule déjà supprimé' });
+  if (req.user.role_code === 'responsable_unite' && v.unit_id !== req.user.unit_id) {
+    return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
+  }
+  db.prepare(`UPDATE vehicles SET deleted_at=datetime('now'), status='hors_service', updated_at=datetime('now') WHERE id=?`).run(v.id);
+  // Détacher les chauffeurs affectés (historique conservé).
+  db.prepare(`UPDATE drivers SET vehicle_id=NULL, updated_at=datetime('now') WHERE vehicle_id=?`).run(v.id);
+  audit(req.user, 'suppression_vehicule', 'vehicle', v.id, { registration: v.registration });
+  res.json({ ok: true, status: 'supprime' });
 });
 
 module.exports = router;

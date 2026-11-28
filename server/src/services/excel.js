@@ -66,8 +66,13 @@ async function receiptExcel(payment, driver, vehicle, cashier) {
   rows.forEach((r, i) => {
     const row = ws.getRow(i + 1);
     if (i === 0) { row.font = { bold: true, size: 14, color: { argb: 'FF0F2E4C' } }; row.alignment = { horizontal: 'center' }; }
-    if (r.length === 2) { row.getCell(1).font = { bold: true }; row.getCell(2).value = r[1]; }
+    if (r.length === 2) {
+      row.getCell(1).value = r[0];
+      row.getCell(1).font = { bold: true };
+      row.getCell(2).value = r[1];
+    }
     row.getCell(1).alignment = { vertical: 'middle' };
+    row.getCell(2).alignment = { vertical: 'middle' };
   });
   ws.getColumn(1).width = 26;
   ws.getColumn(2).width = 46;

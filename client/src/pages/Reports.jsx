@@ -13,7 +13,7 @@ export default function Reports() {
   const exportReport = async (fmt) => {
     setMsg('Génération en cours…');
     try {
-      await apiDownload('GET', `/reports/${type}/${fmt}?date=${date}`, `rapport-${type}-${date}.${fmt}`);
+      await apiDownload(`/reports/${type}/${fmt}?date=${date}`, `rapport-${type}-${date}.${fmt}`);
       setMsg('Téléchargement lancé');
     } catch (e) { setMsg(e.message); }
   };

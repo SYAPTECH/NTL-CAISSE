@@ -32,7 +32,7 @@ function authenticate(req, res, next) {
     const db = getDb();
     const user = db.prepare(
       `SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id = u.role_id
-       WHERE u.id = ? AND u.is_active = 1`
+       WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`
     ).get(payload.sub);
     if (!user) return res.status(401).json({ error: 'Compte inactif ou inexistant' });
     req.user = user;

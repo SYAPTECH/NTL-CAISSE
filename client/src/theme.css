@@ -358,3 +358,24 @@ tr:hover td { background: var(--surface-2); }
 .perm-chip small { color: var(--text-muted); }
 .flex.wrap { flex-wrap: wrap; }
 
+/* ---------- autocomplétion (saisie + suggestions) ---------- */
+.autocomplete { position: relative; }
+.autocomplete input {
+  width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font-size: 14px; box-sizing: border-box;
+}
+.autocomplete input:focus { outline: 2px solid var(--navy-soft, #cfe0f0); border-color: var(--navy); }
+.ac-list {
+  position: absolute; z-index: 50; top: calc(100% + 4px); left: 0; right: 0;
+  max-height: 260px; overflow-y: auto; list-style: none; margin: 0; padding: 4px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+.ac-item {
+  padding: 9px 12px; border-radius: 6px; cursor: pointer; font-size: 14px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ac-item.sel, .ac-item:hover { background: var(--navy-soft, #e8f0fa); color: var(--navy); }
+.ac-item.muted { cursor: default; color: var(--text-muted); font-style: italic; }
+
+

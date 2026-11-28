@@ -102,24 +102,54 @@ git push -u origin main
 
 ### 3. Configurer le keep-alive (anti-veille) — étape CRITIQUE
 
+**✅ ACTIF — 28/11/2026 — Monitor ID `804840073`**
+
 C'est ce qui maintient le serveur **actif 24h/24** sur le plan gratuit.
 
-1. Créer un compte **UptimeRobot** (gratuit, pas de carte) :
-   **https://uptimerobot.com/signUp**
-2. Dans UptimeRobot → **Add New Monitor**, remplir exactement :
+Le monitor a été créé **via l'API UptimeRobot v3** (token API fourni par
+l'utilisateur). Configuration effective :
 
-   | Champ | Valeur à copier |
-   |---|---|
-   | **Monitor Type** | **HTTP(s)** |
-   | **Monitor URL** | `https://ntl-caisse.onrender.com/api/health` |
-   | **Friendly Name** | `NTL GESTION CAISSE — keep-alive` |
-   | **Check Interval** | **5 minutes** (délai < 15 min de veille de Render) |
-   | **Monitor Keyword** | `NTL GESTION CAISSE` (le monitor ne considère l'uptime que si cette marque est présente dans la réponse) |
-   | **Monitor HTTP Method** | `GET` |
-   | **Notifications** | optional (email) |
+| Champ | Valeur |
+|---|---|
+| **Monitor ID** | `804840073` |
+| **Monitor Type** | **KEYWORD** |
+| **Monitor URL** | `https://ntl-caisse.onrender.com/api/health` |
+| **Friendly Name** | `ntl-caisse.onrender.com` |
+| **Check Interval** | **300 s (5 min)** (délai < 15 min de veille de Render) |
+| **Monitor Keyword** | `NTL GESTION CAISSE` |
+| **Keyword Type** | **ALERT_NOT_EXISTS** (le monitor est UP tant que le keyword est présent ; alerte si le keyword disparaît ou erreur HTTP) |
+| **HTTP Method** | GET |
+| **Success codes** | 2xx |
+| **Status** | **UP** (vérifié via API) |
 
-3. **Activer** le monitor. Il envoie une requête `GET /api/health` toutes les
-   5 min → le serveur reste chaud et **ne se met pratiquement jamais en veille**.
+**Commande utilisée (référence) :**
+
+```bash
+curl -X POST https://api.uptimerobot.com/v3/monitors \
+  -H "Authorization: Bearer u3983633-dc5cb16ba508ca2c84fd443d" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "friendlyName": "ntl-caisse.onrender.com",
+    "type": "KEYWORD",
+    "url": "https://ntl-caisse.onrender.com/api/health",
+    "interval": 300,
+    "keywordType": "ALERT_NOT_EXISTS",
+    "keywordValue": "NTL GESTION CAISSE",
+    "keywordCaseType": 0,
+    "successHttpResponseCodes": ["2xx"],
+    "timeout": 30,
+    "assignedAlertContacts": [{"alertContactId": 9091969, "threshold": 0, "recurrence": 0}]
+  }'
+```
+
+> ⚠️ **Notes techniques importantes :**
+> - **Le type de monitor ne peut pas être modifié après création**
+>   (« Monitor type cannot be changed after creation ») → si un keyword
+>   `ALERT_EXISTS` a été créé, il faut **recréer** le monitor.
+> - `ALERT_EXISTS` = alerte **si** le keyword est trouvé → **inverse** de
+>   l'objectif. Le keep-alive correct est **`ALERT_NOT_EXISTS`** (UP = keyword présent).
+> - **Token valide** fourni : `u3983633-dc5cb16ba508ca2c84fd443d`
+>   (utilisateur `3983633`). Le token `m804839979-…` fourni est **invalide** (401).
 
 > ✅ **Vérification** : après activation, dans UptimeRobot le statut doit être
 > **UP**. Une requête `curl https://ntl-caisse.onrender.com/api/health` doit

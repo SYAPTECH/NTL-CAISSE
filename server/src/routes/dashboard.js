@@ -24,7 +24,7 @@ router.get('/', (req, res) => {
   const scopeCash = req.user.role_code === 'caissier'
     ? `AND cr.cashier_id = ${req.user.id}`
     : req.user.role_code === 'responsable_unite'
-      ? `AND u.unit_id = ${req.user.unit_id}`
+      ? `AND cr.cashier_id IN (SELECT id FROM users WHERE unit_id = ${req.user.unit_id})`
       : '';
 
   const fin = db.prepare(
@@ -40,10 +40,16 @@ router.get('/', (req, res) => {
     FROM payments p WHERE p.payment_date=? ${scope}`
   ).get(today);
 
-  // Recettes attendues du jour (échéances)
+  // Recettes attendues du jour (échéances). daily_collections n'a pas les
+  // colonnes de payments : on filtre par unité via les chauffeurs de l'unité.
+  const scopeColl = req.user.role_code === 'responsable_unite'
+    ? `AND c.driver_id IN (SELECT id FROM drivers WHERE unit_id=${req.user.unit_id})`
+    : req.user.role_code === 'caissier'
+      ? `AND c.driver_id IN (SELECT driver_id FROM payments WHERE cashier_id=${req.user.id})`
+      : '';
   const attendues = db.prepare(
     `SELECT COALESCE(SUM(c.target_amount),0) AS total FROM daily_collections c
-     WHERE c.collection_date=? AND c.status != 'inactif' ${scope.replace('p.cashier_id', 'c.unit_id').replace('p.unit_id', 'c.unit_id')}`
+     WHERE c.collection_date=? AND c.status != 'inactif' ${scopeColl}`
   ).get(today).total || 0;
   const resteACollecter = Math.max(0, attendues - fin.recettes_enregistrees);
 
@@ -51,7 +57,7 @@ router.get('/', (req, res) => {
     `SELECT
       (SELECT COUNT(*) FROM drivers WHERE status='actif' ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS chauffeurs_actifs,
       (SELECT COUNT(*) FROM vehicles WHERE status='en_service' ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS vehicules_actifs,
-      (SELECT COUNT(*) FROM payments WHERE payment_date=? ${scope}) AS versements_jour,
+      (SELECT COUNT(*) FROM payments p WHERE p.payment_date=? ${scope}) AS versements_jour,
       (SELECT COUNT(*) FROM daily_collections WHERE collection_date=? AND status='encaisse' ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS chauffeurs_a_jour,
       (SELECT COUNT(*) FROM daily_collections WHERE collection_date=? AND status IN ('attendu','partiel','retard') ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS chauffeurs_retard,
       (SELECT COUNT(*) FROM vehicles WHERE status IN ('immobilise','hors_service','maintenance') ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS vehicules_immobilises,
@@ -135,12 +141,19 @@ router.get('/evolution', (req, res) => {
     : req.user.role_code === 'responsable_unite'
       ? `AND p.unit_id = ${req.user.unit_id}`
       : '';
+  // Filtre pour daily_collections : pas de cashier_id ; on filtre par unité
+  // (responsable) ou par les chauffeurs servis (caissier).
+  const scopeColl = req.user.role_code === 'responsable_unite'
+    ? `AND c.unit_id = ${req.user.unit_id}`
+    : req.user.role_code === 'caissier'
+      ? `AND c.driver_id IN (SELECT driver_id FROM payments WHERE cashier_id=${req.user.id})`
+      : '';
   const from = dateRange(parseInt(req.query.days || '29', 10));
   const rows = db.prepare(
     `SELECT p.payment_date AS date,
       COALESCE(SUM(CASE WHEN p.status='valide' THEN p.amount END),0) AS valide,
       COALESCE(SUM(CASE WHEN p.status!='rejete' AND p.status!='annule' THEN p.amount END),0) AS enregistree,
-      (SELECT COALESCE(SUM(c.target_amount),0) FROM daily_collections c WHERE c.collection_date=p.payment_date ${scope.replace('p.cashier_id', 'c.unit_id').replace('p.unit_id', 'c.unit_id')}) AS attendu
+      (SELECT COALESCE(SUM(c.target_amount),0) FROM daily_collections c WHERE c.collection_date=p.payment_date ${scopeColl}) AS attendu
      FROM payments p WHERE p.payment_date >= ? ${scope}
      GROUP BY p.payment_date ORDER BY p.payment_date`
   ).all(from);

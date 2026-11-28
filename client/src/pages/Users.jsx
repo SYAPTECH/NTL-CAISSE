@@ -12,7 +12,7 @@ export default function Users() {
   const [msg, setMsg] = useState('');
 
   React.useEffect(() => {
-    Promise.all([api('GET', '/users/roles'), api('GET', '/units')]).then(([r, u]) => { setRoles(r); setUnits(u); }).catch(() => {});
+    Promise.all([api('GET', '/users/roles'), api('GET', '/units')]).then(([r, u]) => { setRoles(r.roles || []); setUnits(u); }).catch(() => {});
   }, []);
 
   const save = async () => {
@@ -36,6 +36,16 @@ export default function Users() {
     if (!pwd) return;
     try { await api('POST', `/users/${u.id}/reset-password`, { newPassword: pwd }); setMsg('Mot de passe réinitialisé'); }
     catch (e) { setMsg(e.message); }
+  };
+
+  const [delTarget, setDelTarget] = useState(null);
+  const doDelete = async () => {
+    try {
+      await api('DELETE', `/users/${delTarget.id}`);
+      setMsg(`Compte « ${delTarget.full_name} » supprimé (historique conservé)`);
+      setDelTarget(null);
+      list.reload();
+    } catch (e) { setMsg(e.message); setDelTarget(null); }
   };
 
   return (
@@ -63,13 +73,14 @@ export default function Users() {
             { key: 'unit_name', label: 'Unité' },
             { key: 'is_active', label: 'Statut', render: (u) => <Badge status={u.is_active ? 'actif' : 'inactif_'} /> },
             { key: 'last_login_at', label: 'Dernière connexion', render: (u) => fmtDateTime(u.last_login_at) },
-            { key: 'actions', label: '', render: (u) => (
-              <div className="flex">
-                <button className="btn secondary sm" onClick={() => setForm({ ...u, unitId: u.unit_id || '', role: u.role_code, password: '', numCaisse: u.num_caisse || '' })}>Modifier</button>
-                <button className="btn secondary sm" onClick={() => resetPassword(u)}>Réinit. mot de passe</button>
-                <button className="btn secondary sm" onClick={() => toggle(u)}>{u.is_active ? 'Désactiver' : 'Réactiver'}</button>
-              </div>
-            ) },
+              { key: 'actions', label: '', render: (u) => (
+                <div className="flex">
+                  <button className="btn secondary sm" onClick={() => setForm({ ...u, unitId: u.unit_id || '', role: u.role_code, password: '', numCaisse: u.num_caisse || '' })}>Modifier</button>
+                  <button className="btn secondary sm" onClick={() => resetPassword(u)}>Réinit. mot de passe</button>
+                  <button className="btn secondary sm" onClick={() => toggle(u)}>{u.is_active ? 'Désactiver' : 'Réactiver'}</button>
+                  <button className="btn danger sm" onClick={() => setDelTarget(u)}>Supprimer</button>
+                </div>
+              ) },
           ]}
         />
       </Card>
@@ -101,6 +112,14 @@ export default function Users() {
             {!form.id && <Field label="Mot de passe (min 8 caractères)"><input type="password" value={form.password || ''} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>}
           </div>
           <p className="muted" style={{ fontSize: 12 }}>À la création, l'utilisateur doit réinitialiser son mot de passe à la première connexion.</p>
+        </Modal>
+      )}
+
+      {delTarget && (
+        <Modal title="Supprimer le compte" onClose={() => setDelTarget(null)}
+          footer={<><button className="btn secondary" onClick={() => setDelTarget(null)}>Annuler</button><button className="btn danger" onClick={doDelete}>Supprimer</button></>}>
+          <p>Confirmez la suppression du compte de <b>{delTarget.full_name}</b> ({delTarget.username}).</p>
+          <p className="muted" style={{ fontSize: 13 }}>Suppression logique : le compte ne pourra plus se connecter et disparaît des listes. L'historique (audit, versements) est conservé.</p>
         </Modal>
       )}
     </div>

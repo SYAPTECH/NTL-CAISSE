@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { api, apiDownload, fmtMoney, fmtDateTime } from '../api.js';
 import { enqueueOfflinePayment, syncOfflineQueue, getQueueCount, startAutoSync } from '../offline.js';
-import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
+import { Card, Modal, Field, Table, Badge, useAsync, Autocomplete } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
 const emptyForm = {
@@ -13,6 +13,7 @@ export default function Payments() {
   const { user } = useAuth();
   const isCashier = user.role_code === 'caissier';
   const isFinance = user.role_code === 'financier' || user.role_code === 'direction' || user.role_code === 'administrateur';
+  const isReadOnly = user.role_code === 'pdg';
   const [filters, setFilters] = useState({ date: new Date().toISOString().slice(0, 10), status: '', unitId: '' });
   const [stats, setStats] = useState(null);
   const [rows, setRows] = useState([]);
@@ -45,6 +46,14 @@ export default function Payments() {
   React.useEffect(() => { load(); }, [filters.date, filters.status, filters.unitId]);
 
   const save = async () => {
+    if (!form.driverId || Number.isNaN(Number(form.driverId))) {
+      setMsg('Veuillez sélectionner un chauffeur dans les suggestions (ou saisir son matricule puis le choisir)');
+      return;
+    }
+    if (form.vehicleId && Number.isNaN(Number(form.vehicleId))) {
+      setMsg('Veuillez sélectionner un véhicule dans les suggestions (ou laisser vide)');
+      return;
+    }
     const body = {
       driverId: Number(form.driverId),
       vehicleId: form.vehicleId ? Number(form.vehicleId) : null,
@@ -115,7 +124,7 @@ export default function Payments() {
   };
 
   const download = async (type) => {
-    await apiDownload('GET', `/payments/${detail.id}/receipt?format=${type}`, `receipt-${detail.receipt_number}.${type}`);
+    await apiDownload(`/payments/${detail.id}/receipt?format=${type}`, `receipt-${detail.receipt_number}.${type}`);
   };
 
   // Partage par e-mail : ouvre le client mail avec un texte préredigé + lien.
@@ -149,7 +158,8 @@ export default function Payments() {
               ↻ Synchroniser hors ligne ({pendingCount})
             </button>
           )}
-          <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Enregistrer</button>
+          {!isReadOnly && <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Enregistrer</button>}
+          <button className="btn secondary" onClick={() => apiDownload(`/payments/export/xlsx?date=${filters.date}&status=${filters.status}&unitId=${filters.unitId}`, `versements-${filters.date}.xlsx`)}>📊 Export Excel</button>
         </div>
       }>
         <div className="toolbar">
@@ -205,17 +215,25 @@ export default function Payments() {
         <Modal title="Enregistrer un versement" onClose={() => setForm(null)}
           footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Enregistrer</button></>}>
           <p className="muted">Avant validation financière, le versement n'est pas comptabilisé définitivement. La double validation est obligatoire.</p>
-          <Field label="Chauffeur">
-            <select value={form.driverId} onChange={(e) => setForm({ ...form, driverId: e.target.value })}>
-              <option value="">—</option>
-              {drivers.map((d) => <option key={d.id} value={d.id}>{d.matricule} — {d.last_name} {d.first_name} ({d.unit_name})</option>)}
-            </select>
+          <Field label="Chauffeur (taper matricule ou nom, suggestions automatiques)">
+            <Autocomplete
+              value={form.driverId}
+              placeholder="Ex. D-1001 ou Ndiaye"
+              options={drivers}
+              onChange={(v) => setForm({ ...form, driverId: v })}
+              onSelect={(d) => setForm({ ...form, driverId: d.id })}
+              renderLabel={(d) => `${d.matricule} — ${d.last_name} ${d.first_name} (${d.unit_name || '—'})`}
+            />
           </Field>
-          <Field label="Véhicule (facultatif)">
-            <select value={form.vehicleId} onChange={(e) => setForm({ ...form, vehicleId: e.target.value })}>
-              <option value="">—</option>
-              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.registration} — {v.brand} {v.model}</option>)}
-            </select>
+          <Field label="Véhicule (facultatif — immatriculation, marque, modèle)">
+            <Autocomplete
+              value={form.vehicleId}
+              placeholder="Ex. A-123-B ou SUZUKI"
+              options={vehicles}
+              onChange={(v) => setForm({ ...form, vehicleId: v })}
+              onSelect={(v) => setForm({ ...form, vehicleId: v.id })}
+              renderLabel={(v) => `${v.registration} — ${v.brand} ${v.model}`}
+            />
           </Field>
           <div className="row">
             <Field label="Date"><input type="date" value={form.paymentDate} onChange={(e) => setForm({ ...form, paymentDate: e.target.value })} /></Field>

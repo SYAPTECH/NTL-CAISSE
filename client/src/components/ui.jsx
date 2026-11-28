@@ -113,3 +113,77 @@ export function Status({ ok, children }) {
   if (ok) return <span className="badge green">✓ {children}</span>;
   return <span className="badge red">✗ {children}</span>;
 }
+
+// Champ de saisie avec recherche + suggestions automatiques.
+// Permet de taper directement (matricule, nom,immatriculation, marque) tout en
+// gardant une liste déroulante de suggestions. L'utilisateur sélectionne un
+// élément de la liste (ou appuie sur Entrée/Échap pour conserver la saisie).
+export function Autocomplete({ value, onChange, onSelect, options, placeholder, renderLabel }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const boxRef = React.useRef(null);
+
+  const filtered = options.filter((o) => {
+    if (!q.trim()) return true;
+    const hay = renderLabel ? renderLabel(o) : (o.label || o);
+    return String(hay).toLowerCase().includes(q.trim().toLowerCase());
+  }).slice(0, 50);
+
+  React.useEffect(() => {
+    const onClick = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, []);
+
+  const pick = (o) => {
+    onSelect ? onSelect(o) : onChange(o.value !== undefined ? o.value : o);
+    setQ('');
+    setOpen(false);
+    setHi(0);
+  };
+
+  const onKeyDown = (e) => {
+    if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { setOpen(true); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, filtered.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (open && filtered[hi]) pick(filtered[hi]);
+      else { setOpen(false); }
+    } else if (e.key === 'Escape') { setOpen(false); }
+  };
+
+  return (
+    <div className="autocomplete" ref={boxRef}>
+      <input
+        value={q || (value ? (typeof value === 'string' ? value : '') : '')}
+        placeholder={placeholder}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setHi(0); onChange && onChange(e.target.value); }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+      />
+      {open && filtered.length > 0 && (
+        <ul className="ac-list">
+          {filtered.map((o, i) => (
+            <li
+              key={o.id ?? i}
+              className={'ac-item ' + (i === hi ? 'sel' : '')}
+              onMouseEnter={() => setHi(i)}
+              onMouseDown={(e) => { e.preventDefault(); pick(o); }}
+            >
+              {renderLabel ? renderLabel(o) : (o.label || o)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && filtered.length === 0 && q.trim() && (
+        <ul className="ac-list">
+          <li className="ac-item muted">Aucune correspondance — saisie libre conservée</li>
+        </ul>
+      )}
+    </div>
+  );
+}

@@ -37,6 +37,16 @@ export default function Drivers() {
     list.reload();
   };
 
+  const [delTarget, setDelTarget] = useState(null);
+  const doDelete = async () => {
+    try {
+      await api('DELETE', `/drivers/${delTarget.id}`);
+      setMsg('Chauffeur supprimé (historique des versements conservé)');
+      setDelTarget(null);
+      list.reload();
+    } catch (e) { setMsg(e.message); setDelTarget(null); }
+  };
+
   return (
     <div>
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
@@ -63,6 +73,7 @@ export default function Drivers() {
                 <button className="btn secondary sm" onClick={() => setDetail(d)}>Historique</button>
                 <button className="btn secondary sm" onClick={() => setForm({ ...d, unitId: d.unit_id || '', vehicleId: d.vehicle_id || '', dailyTargetAmount: d.daily_target_amount || '' })}>Modifier</button>
                 <button className="btn secondary sm" onClick={() => toggleStatus(d)}>{d.status === 'actif' ? 'Désactiver' : 'Réactiver'}</button>
+                <button className="btn danger sm" onClick={() => setDelTarget(d)}>Supprimer</button>
               </div>
             ) },
           ]}
@@ -114,6 +125,14 @@ export default function Drivers() {
             { key: 'amount', label: 'Montant' },
             { key: 'status', label: 'Statut', render: (p) => <Badge status={p.status} /> },
           ]} />
+        </Modal>
+      )}
+
+      {delTarget && (
+        <Modal title="Supprimer le chauffeur" onClose={() => setDelTarget(null)}
+          footer={<><button className="btn secondary" onClick={() => setDelTarget(null)}>Annuler</button><button className="btn danger" onClick={doDelete}>Supprimer</button></>}>
+          <p>Confirmez la suppression du chauffeur <b>{delTarget.matricule} — {delTarget.last_name} {delTarget.first_name}</b>.</p>
+          <p className="muted" style={{ fontSize: 13 }}>Suppression logique : le chauffeur disparaît des listes actives. Son historique de versements et d'affectations est conservé en base.</p>
         </Modal>
       )}
     </div>

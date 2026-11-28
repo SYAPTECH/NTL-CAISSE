@@ -42,7 +42,7 @@ export default function Backups() {
             { key: 'created_by_name', label: 'Par' },
             { key: 'actions', label: '', render: (b) => (
               <div className="flex">
-                <button className="btn secondary sm" onClick={() => apiDownload('GET', `/backups/${b.id}/download`, b.filename)}>Télécharger</button>
+                <button className="btn secondary sm" onClick={() => apiDownload(`/backups/${b.id}/download`, b.filename)}>Télécharger</button>
                 <button className="btn danger sm" onClick={() => setConfirm(b)}>Restaurer</button>
               </div>
             ) },

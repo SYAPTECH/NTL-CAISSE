@@ -52,8 +52,8 @@ router.get('/', (req, res) => {
     args.push(req.user.unit_id);
   }
   const rows = db.prepare(
-    `SELECT p.*, d.last_name AS driver_last_name, d.first_name AS driver_first_name, d.matricule,
-            v.registration, v.brand AS vehicle_brand, v.model AS vehicle_model,
+    `SELECT p.*, d.last_name AS driver_last_name, d.first_name AS driver_first_name, d.matricule AS driver_matricule,
+            v.registration AS vehicle_registration, v.brand AS vehicle_brand, v.model AS vehicle_model,
             u.name AS unit_name, c.full_name AS cashier_name
      FROM payments p
      JOIN drivers d ON d.id = p.driver_id
@@ -91,11 +91,70 @@ router.get('/stats', (req, res) => {
   res.json({ date, ...row });
 });
 
+// ---------------------------------------------------------------- export Excel des versements
+// Export de la liste filtrée (mêmes filtres que la liste) en Excel professionnel.
+router.get('/export/xlsx', async (req, res) => {
+  const db = getDb();
+  const { date, driverId, vehicleId, unitId, status, method, cashierId } = req.query;
+  const where = ['(1=1)'];
+  const args = [];
+  if (date) { where.push('p.payment_date = ?'); args.push(date); }
+  if (driverId) { where.push('p.driver_id = ?'); args.push(driverId); }
+  if (vehicleId) { where.push('p.vehicle_id = ?'); args.push(vehicleId); }
+  if (unitId) { where.push('p.unit_id = ?'); args.push(unitId); }
+  if (status) { where.push('p.status = ?'); args.push(status); }
+  if (method) { where.push('p.payment_method = ?'); args.push(method); }
+  if (cashierId) { where.push('p.cashier_id = ?'); args.push(cashierId); }
+  if (req.user.role_code === 'caissier') {
+    where.push('p.cashier_id = ?'); args.push(req.user.id);
+  } else if (req.user.role_code === 'responsable_unite') {
+    where.push('p.unit_id = ?'); args.push(req.user.unit_id);
+  }
+  const rows = db.prepare(
+    `SELECT p.receipt_number, p.payment_date, p.payment_time,
+            d.matricule, d.last_name AS driver_last_name, d.first_name AS driver_first_name,
+            v.registration, v.brand AS vehicle_brand, v.model AS vehicle_model,
+            u.name AS unit_name, c.full_name AS cashier_name,
+            p.amount, p.payment_method, p.status, p.transaction_ref
+     FROM payments p
+     JOIN drivers d ON d.id = p.driver_id
+     LEFT JOIN vehicles v ON v.id = p.vehicle_id
+     LEFT JOIN units u ON u.id = p.unit_id
+     JOIN users c ON c.id = p.cashier_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY p.payment_date DESC, p.payment_time DESC, p.id DESC
+     LIMIT 500`
+  ).all(...args);
+  const enriched = rows.map((r) => ({
+    ...r,
+    driver: `${r.driver_last_name} ${r.driver_first_name} (${r.matricule})`,
+    vehicle: r.registration ? `${r.registration} — ${r.vehicle_brand} ${r.vehicle_model}` : '—',
+  }));
+  const { buildWorkbook, workbookBuffer } = require('../services/excel');
+  const wb = await buildWorkbook('Versements des recettes', [
+    { key: 'receipt_number', header: 'Reçu', width: 18 },
+    { key: 'payment_date', header: 'Date', width: 12 },
+    { key: 'payment_time', header: 'Heure', width: 10 },
+    { key: 'driver', header: 'Chauffeur', width: 24 },
+    { key: 'vehicle', header: 'Véhicule', width: 22 },
+    { key: 'unit_name', header: 'Unité', width: 14 },
+    { key: 'cashier_name', header: 'Caissier', width: 18 },
+    { key: 'amount', header: 'Montant (FCFA)', width: 16 },
+    { key: 'payment_method', header: 'Paiement', width: 14 },
+    { key: 'status', header: 'Statut', width: 20 },
+    { key: 'transaction_ref', header: 'Réf. transaction', width: 20 },
+  ], enriched);
+  const buf = await workbookBuffer(wb);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename="versements.xlsx"');
+  res.send(Buffer.from(buf));
+});
+
 router.get('/:id', (req, res) => {
   const db = getDb();
   const p = db.prepare(
-    `SELECT p.*, d.last_name AS driver_last_name, d.first_name AS driver_first_name, d.matricule,
-            v.registration, v.brand AS vehicle_brand, v.model AS vehicle_model,
+    `SELECT p.*, d.last_name AS driver_last_name, d.first_name AS driver_first_name, d.matricule AS driver_matricule,
+            v.registration AS vehicle_registration, v.brand AS vehicle_brand, v.model AS vehicle_model,
             u.name AS unit_name, c.full_name AS cashier_name
      FROM payments p
      JOIN drivers d ON d.id = p.driver_id
