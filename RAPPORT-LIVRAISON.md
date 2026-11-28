@@ -1,7 +1,8 @@
 # RAPPORT DE LIVRAISON — NTL GESTION CAISSE
 
-**Date :** 2026-11-27
+**Date :** 2026-11-27 (mis à jour 2026-11-28)
 **Hébergement :** Render (gratuit, Docker) — service `srv-dc53p7k9v7es7392vrb0`
+**Dernier déploiement :** `dep-dc5i4vt6e07s73asa4p0` (commit `e5d64b3`) — **live**
 
 ## 1. Adresse d'accès
 
@@ -72,6 +73,14 @@ HTTPS actif, sans achat de domaine (ntlcaisse.com réservé mais non acheté).
 - [x] Téléchargement, impression, partage par e-mail.
 - [x] Présentation uniforme, exactitude montants/dates/références.
 
+### Nouvelles fonctionnalités finales (déploiement `e5d64b3`)
+- [x] **Suppression (soft delete)** des utilisateurs, chauffeurs et véhicules — champ `deleted_at`, ressources masquées dans toutes les listes, compte supprimé ne peut plus se connecter (403). Boutons « Supprimer » + fenêtre de confirmation dans la UI (Users / Drivers / Vehicles).
+- [x] **Saisie directe des versements** par matricule du véhicule ou nom du chauffeur, via un composant `Autocomplete` (recherche + suggestions) qui **conserve** la liste déroulante.
+- [x] **Export Excel des versements** (`GET /payments/export/xlsx`) + bouton « 📊 Export Excel » dans la page Versements.
+- [x] **Corrections SQL** : alias `driver_matricule` / `vehicle_registration` dans les listes/détail/export des versements (résolvait « undefined Ndiaye El Hadji ») ; requêtes du dashboard (`scopeColl` / `scopeCash`) corrigées (échéances + caisses ouvertes).
+- [x] **Correction `apiDownload`** : les téléchargements de reçus, rapports, exports et sauvegardes passaient un argument « GET » invalide → **téléchargements correctement fonctionnants**.
+- [x] **Masque du bouton « + Enregistrer »** pour le PDG en UI (lecture seule).
+
 ## 4. Tests réussis
 
 | Test | Résultat |
@@ -86,10 +95,22 @@ HTTPS actif, sans achat de domaine (ntlcaisse.com réservé mais non acheté).
 | Service worker (cache v2, network-first HTML) | déployé & vérifié ✅ |
 | Restriction PDG lecture seule côté serveur | ✅ |
 | Reçus PDF + Excel en prod | 200 ✅ |
+| **Test final Playwright multi-rôles** (`scripts/test-final.mjs`) | **35 vérifications, 0 erreur** ✅ |
+| Navigation (16 pages admin) | ✅ |
+| Suppression UI (utilisateur / chauffeur / véhicule) | ✅ |
+| Saisie versement + suggestions Autocomplete (caissier) | ✅ |
+| Double validation financière (UI) | ✅ |
+| Téléchargement reçus PDF + Excel (UI) | ✅ |
+| Export Excel versements (UI) | ✅ |
+| Isolement responsable unité / PDG lecture seule (UI + serveur) | ✅ |
+| Responsive (mobile 390×844 / tablette 768×1024) | ✅ |
+| Icône œil 👁️ présente, singe 🙈 absent (login) | ✅ |
 
-## 5. Logs Render (build du dernier déploiement `dep-dc56q3c9v7es739dmol0`)
+**Détail du test final** : 35/35 vérifications passées — navigation complète, CRUD utilisateurs/chauffeurs/véhicules, saisie directe versements, double validation, génération et téléchargement des reçus (PDF/Excel), export Excel, isolation par rôle/unité, restriction PDG lecture seule, responsive, icône de mot de passe.
 
-Le build s'est terminé avec succès (export image, push layers). Logs sauvegardés dans `logs/render-build-550deb3.log`. Runtime vide = pas d'erreur.
+## 5. Logs Render (build du dernier déploiement `dep-dc5i4vt6e07s73asa4p0`)
+
+Le build s'est terminé avec succès (`status: live`). Runtime vide = pas d'erreur. Vérifications prod : `/api/health` = 200, export Excel = 200, dashboard = 200.
 
 ## 6. Éléments encore à finaliser (sans blocage)
 
@@ -99,4 +120,10 @@ Le build s'est terminé avec succès (export image, push layers). Logs sauvegard
 
 ## 7. Statut
 
-**Version complète, fonctionnelle, sécurisée et professionnelle, déployée en ligne et prête pour les tests finaux avec les utilisateurs de NTL.**
+**Version complète, fonctionnelle, sécurisée et professionnelle, déployée en ligne (`dep-dc5i4vt6e07s73asa4p0`, commit `e5d64b3`) et prête pour les tests finaux avec les utilisateurs de NTL.**
+
+- **Tests :** suite Playwright multi-rôles — **35/35 vérifications, 0 erreur**.
+- **Anomalies corrigées cette session :** alias SQL versements (définitions), requêtes dashboard (scope échéances/caisses), fonction `apiDownload` (téléchargements), bouton Enregistrer visible pour PDG, libellés reçu Excel, `setRoles` modale utilisateurs.
+- **Livrables :** cette application (en ligne) + catalogue de présentation + manuel d'utilisation (PDF).
+- **Keep-alive :** monitor UptimeRobot `804840073` = **UP** (vérifié après déploiement).
+- **Reste à fournir par NTL :** listes réelles des chauffeurs actifs, véhicules actifs et attributions (le seed démo est en place).
