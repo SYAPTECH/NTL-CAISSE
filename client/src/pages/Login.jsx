@@ -6,6 +6,7 @@ import Watermark from '../components/Watermark.jsx';
 export default function Login({ onLogin }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -18,7 +19,12 @@ export default function Login({ onLogin }) {
       const data = await api('POST', '/auth/login', { username, password });
       setTokens(data.accessToken, data.refreshToken);
       onLogin(data.user);
-      navigate('/');
+      // Première connexion / réinitialisation admin : imposer la réinitialisation du mot de passe.
+      if (data.user.must_change_password) {
+        navigate('/change-password');
+      } else {
+        navigate('/');
+      }
     } catch (err) {
       setError(err.message || 'Identifiants incorrects');
     } finally {
@@ -31,8 +37,8 @@ export default function Login({ onLogin }) {
       <Watermark />
       <form className="login-card" onSubmit={submit}>
         <div className="logo">NTL</div>
-        <h1>NTL CAISSE</h1>
-        <div className="sub">Ndaw Transport Logistique — connexion sécurisée</div>
+        <h1>NTL GESTION CAISSE</h1>
+        <div className="sub">NDAW TRANSPORTS LOGISTIQUE — connexion sécurisée</div>
         {error && <div className="error-box">{error}</div>}
         <label className="field">
           <span>Nom d'utilisateur</span>
@@ -40,7 +46,24 @@ export default function Login({ onLogin }) {
         </label>
         <label className="field">
           <span>Mot de passe</span>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <div className="pwd-wrap">
+            <input
+              type={showPwd ? 'text' : 'password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              style={{ paddingRight: 42 }}
+            />
+            <button
+              type="button"
+              className="eye-btn"
+              onClick={() => setShowPwd((s) => !s)}
+              title={showPwd ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+              aria-label={showPwd ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+            >
+              {showPwd ? '🙈' : '👁️'}
+            </button>
+          </div>
         </label>
         <button className="btn" style={{ width: '100%', justifyContent: 'center' }} disabled={loading || !username || !password}>
           {loading ? 'Connexion…' : 'Se connecter'}

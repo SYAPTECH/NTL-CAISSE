@@ -18,6 +18,18 @@ export default function Reports() {
     } catch (e) { setMsg(e.message); }
   };
 
+  const shareByEmail = () => {
+    const t = (types.data || []).find((x) => x.code === type);
+    const subject = `${t ? t.title : 'Rapport'} — ${date} — NTL GESTION CAISSE`;
+    const body = [
+      'Bonjour,', '',
+      `Veuillez trouver le rapport « ${t ? t.title : type} » pour la date du ${date}.`,
+      '', 'Document généré par NTL GESTION CAISSE — NDAW TRANSPORTS LOGISTIQUE.',
+      '', 'Cordialement,', 'NTL GESTION CAISSE',
+    ].join('\n');
+    window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+
   const r = report.data;
 
   return (
@@ -27,6 +39,7 @@ export default function Reports() {
         <div className="flex">
           <button className="btn" onClick={() => exportReport('pdf')}>Export PDF</button>
           <button className="btn" onClick={() => exportReport('xlsx')}>Export Excel</button>
+          <button className="btn secondary" onClick={shareByEmail}>✉️ Partager par e-mail</button>
         </div>
       }>
         <div className="row">

@@ -15,7 +15,7 @@ router.post('/', requireRole('administrateur'), (req, res) => {
   res.status(201).json({ file: dbBackup });
 });
 
-router.get('/', requireRole('administrateur'), (req, res) => {
+router.get('/', requireRole('administrateur', 'pdg'), (req, res) => {
   res.json(listBackups());
 });
 

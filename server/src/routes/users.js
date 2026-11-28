@@ -7,24 +7,50 @@ const { audit } = require('../services/businessRules');
 const router = express.Router();
 router.use(authenticate);
 
-const ROLES = {
-  administrateur: { name: 'Administrateur de l\'application' },
-  direction: { name: 'Direction NTL' },
-  financier: { name: 'Responsable financier / Comptabilité' },
-  caissier: { name: 'Caissier' },
-  responsable_unite: { name: 'Responsable d\'unité' },
-};
+// Les rôles sont maintenant dynamiques (gestion par l'administrateur).
+// Le rôle pdg est protégé : supervision en lecture seule.
+const ROLES_BLOQUES = { pdg: true };
 
-// Tous les rôles disponibles (pour l'administrateur).
+// Tous les rôles disponibles (dynamiques, persistés en base).
 router.get('/roles', requireRole('administrateur'), (req, res) => {
-  res.json(Object.entries(ROLES).map(([code, v]) => ({ code, ...v })));
+  const db = getDb();
+  const roles = db.prepare('SELECT * FROM roles ORDER BY id').all();
+  const perms = db.prepare('SELECT * FROM permissions ORDER BY id').all();
+  const links = db.prepare('SELECT role_id, permission_id FROM role_permissions').all();
+  res.json({
+    roles: roles.map(r => ({
+      ...r,
+      permissions: links.filter(l => l.role_id === r.id).map(l => perms.find(p => p.id === l.permission_id)).filter(Boolean),
+    })),
+    permissions: perms,
+  });
+});
+
+// Création d'un rôle + affectation de permissions (administrateur)
+router.post('/roles', requireRole('administrateur'), (req, res) => {
+  const { code, name, permissions } = req.body || {};
+  if (!code || !name) return res.status(400).json({ error: 'Code et nom du rôle obligatoires' });
+  const db = getDb();
+  db.prepare('INSERT INTO roles (code, name, description) VALUES (?,?,?) ON CONFLICT(code) DO UPDATE SET name=excluded.name')
+    .run(code, name, null);
+  const role = db.prepare('SELECT id FROM roles WHERE code=?').get(code);
+  if (Array.isArray(permissions)) {
+    const ins = db.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?,?)');
+    for (const pCode of permissions) {
+      const p = db.prepare('SELECT id FROM permissions WHERE code=?').get(pCode);
+      if (p) ins.run(role.id, p.id);
+    }
+  }
+  audit(req.user, 'creation_role', 'role', role.id, { code, name, permissions });
+  res.status(201).json({ id: role.id, code, name });
 });
 
 // Liste des utilisateurs
-router.get('/', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
+router.get('/', requireRole('administrateur', 'direction', 'responsable_unite', 'pdg'), (req, res) => {
   const db = getDb();
   const rows = db.prepare(
-    `SELECT u.id, u.username, u.full_name, u.email, r.code AS role_code, u.unit_id, un.name AS unit_name,
+    `SELECT u.id, u.username, u.full_name, u.email, r.code AS role_code, r.name AS role_name,
+            u.unit_id, un.name AS unit_name, u.num_caisse, u.profile_photo,
             u.is_active, u.must_change_password, u.last_login_at, u.created_at
      FROM users u
      JOIN roles r ON r.id = u.role_id
@@ -34,23 +60,27 @@ router.get('/', requireRole('administrateur', 'direction', 'responsable_unite'),
   res.json(rows);
 });
 
-// Création d'un compte (administrateur)
+// Création d'un compte (administrateur) : nom complet + numéro de caisse + photo.
 router.post('/', requireRole('administrateur'), (req, res) => {
-  const { username, password, fullName, email, role, unitId, mustChangePassword } = req.body || {};
+  const { username, password, fullName, email, role, unitId, numCaisse, mustChangePassword } = req.body || {};
   if (!username || !password || !fullName || !role) {
     return res.status(400).json({ error: 'Champs obligatoires : username, password, fullName, role' });
   }
-  if (!ROLES[role]) return res.status(400).json({ error: 'Rôle invalide' });
   if (password.length < 8) return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 8 caractères' });
   const db = getDb();
-  const roleRow = db.prepare('SELECT id FROM roles WHERE code=?').get(role);
-  if (!roleRow) return res.status(400).json({ error: 'Rôle non configurable' });
+  const roleRow = db.prepare('SELECT id, code FROM roles WHERE code=?').get(role);
+  if (!roleRow) return res.status(400).json({ error: 'Rôle invalide' });
+  // Un PDG ne peut pas être créé par cette interface de création (supervision protégée).
+  if (ROLES_BLOQUES[roleRow.code]) {
+    return res.status(403).json({ error: `Le rôle ${roleRow.code} ne peut être affecté que par l'initialisation de l'application` });
+  }
   try {
     const info = db.prepare(
-      `INSERT INTO users (username, password_hash, full_name, email, role_id, unit_id, must_change_password)
-       VALUES (?,?,?,?,?,?,?)`
-    ).run(username, bcrypt.hashSync(password, 10), fullName, email || null, roleRow.id, unitId || null, mustChangePassword ? 1 : 0);
-    audit(req.user, 'creation_utilisateur', 'user', info.lastInsertRowid, { username, role });
+      `INSERT INTO users (username, password_hash, full_name, email, role_id, unit_id, num_caisse, must_change_password)
+       VALUES (?,?,?,?,?,?,?,?)`
+    ).run(username, bcrypt.hashSync(password, 10), fullName, email || null, roleRow.id, unitId || null, numCaisse || null, mustChangePassword ? 1 : 1);
+    // Première connexion : réinitialisation obligatoire du mot de passe.
+    audit(req.user, 'creation_utilisateur', 'user', info.lastInsertRowid, { username, role, numCaisse });
     res.status(201).json({ id: info.lastInsertRowid });
   } catch (e) {
     res.status(409).json({ error: 'Utilisateur déjà existant (nom d\'utilisateur déjà pris)' });
@@ -59,7 +89,7 @@ router.post('/', requireRole('administrateur'), (req, res) => {
 
 // Modification / désactivation
 router.put('/:id', requireRole('administrateur'), (req, res) => {
-  const { fullName, email, role, unitId, isActive, password } = req.body || {};
+  const { fullName, email, role, unitId, isActive, password, numCaisse } = req.body || {};
   const db = getDb();
   const user = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
   if (!user) return res.status(404).json({ error: 'Utilisateur introuvable' });
@@ -68,11 +98,17 @@ router.put('/:id', requireRole('administrateur'), (req, res) => {
   if (fullName !== undefined) { fields.push('full_name=?'); args.push(fullName); }
   if (email !== undefined) { fields.push('email=?'); args.push(email); }
   if (isActive !== undefined) { fields.push('is_active=?'); args.push(isActive ? 1 : 0); }
-  if (role !== undefined && ROLES[role]) {
-    const roleRow = db.prepare('SELECT id FROM roles WHERE code=?').get(role);
-    if (roleRow) { fields.push('role_id=?'); args.push(roleRow.id); }
+  if (role !== undefined) {
+    const roleRow = db.prepare('SELECT id, code FROM roles WHERE code=?').get(role);
+    if (roleRow) {
+      if (ROLES_BLOQUES[roleRow.code]) {
+        return res.status(403).json({ error: `Le rôle ${roleRow.code} est protégé et ne peut pas être affecté ici` });
+      }
+      fields.push('role_id=?'); args.push(roleRow.id);
+    }
   }
   if (unitId !== undefined) { fields.push('unit_id=?'); args.push(unitId); }
+  if (numCaisse !== undefined) { fields.push('num_caisse=?'); args.push(numCaisse); }
   if (password) {
     if (password.length < 8) return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 8 caractères' });
     fields.push('password_hash=?'); args.push(bcrypt.hashSync(password, 10));
@@ -84,6 +120,22 @@ router.put('/:id', requireRole('administrateur'), (req, res) => {
   }
   audit(req.user, 'modification_utilisateur', 'user', user.id, { fields });
   res.json({ ok: true });
+});
+
+// Photo de profil (caissier ou admin — l'utilisateur lui-même ou un admin)
+router.put('/:id/photo', (req, res) => {
+  const { profilePhoto } = req.body || {};
+  if (!profilePhoto) return res.status(400).json({ error: 'photo manquante' });
+  const db = getDb();
+  const user = db.prepare('SELECT id FROM users WHERE id=?').get(req.params.id);
+  if (!user) return res.status(404).json({ error: 'Utilisateur introuvable' });
+  // Un utilisateur peut modifier sa propre photo ; l'admin peut modifier celle de tout utilisateur.
+  if (req.user.role_code !== 'administrateur' && req.user.id !== Number(req.params.id)) {
+    return res.status(403).json({ error: 'Accès refusé' });
+  }
+  db.prepare('UPDATE users SET profile_photo=?, updated_at=datetime(\'now\') WHERE id=?').run(profilePhoto, req.params.id);
+  audit(req.user, 'photo_profil', 'user', req.params.id, { profilePhoto });
+  res.json({ ok: true, profilePhoto });
 });
 
 // Réinitialisation du mot de passe par l'administrateur

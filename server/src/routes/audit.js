@@ -7,7 +7,7 @@ router.use(authenticate);
 
 // Journal d'audit : consultation réservée à l'administrateur et à la direction.
 // Aucune modification/suppression n'est possible (contrainte métier).
-router.get('/', requireRole('administrateur', 'direction'), (req, res) => {
+router.get('/', requireRole('administrateur', 'direction', 'pdg'), (req, res) => {
   const db = getDb();
   const { action, from, to, q } = req.query;
   const where = [];

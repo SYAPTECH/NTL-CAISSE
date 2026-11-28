@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { api, fmtDateTime } from '../api.js';
 import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
 
-const empty = { username: '', password: '', fullName: '', email: '', role: 'caissier', unitId: '', mustChangePassword: false };
+const empty = { username: '', password: '', fullName: '', email: '', role: 'caissier', unitId: '', numCaisse: '', mustChangePassword: true };
 
 export default function Users() {
   const list = useAsync(() => api('GET', '/users'), []);
@@ -45,15 +45,27 @@ export default function Users() {
         <Table
           rows={list.data || []}
           columns={[
+            {
+              key: 'full_name', label: 'Nom', render: (u) => (
+                <div className="flex" style={{ gap: 8 }}>
+                  {u.profile_photo ? (
+                    <span className="avatar" style={{ backgroundImage: `url(${u.profile_photo})`, backgroundSize: 'cover', backgroundPosition: 'center', width: 28, height: 28, borderRadius: '50%', display: 'inline-block' }} />
+                  ) : (
+                    <span className="avatar" style={{ width: 28, height: 28 }}>{(u.full_name || 'U').slice(0, 1)}</span>
+                  )}
+                  <span>{u.full_name}</span>
+                </div>
+              )
+            },
             { key: 'username', label: 'Identifiant' },
-            { key: 'full_name', label: 'Nom' },
             { key: 'role_code', label: 'Rôle', render: (u) => <Badge status="blue">{u.role_code.replace('_', ' ')}</Badge> },
+            { key: 'num_caisse', label: 'Num. caisse', render: (u) => u.num_caisse || '—' },
             { key: 'unit_name', label: 'Unité' },
             { key: 'is_active', label: 'Statut', render: (u) => <Badge status={u.is_active ? 'actif' : 'inactif_'} /> },
             { key: 'last_login_at', label: 'Dernière connexion', render: (u) => fmtDateTime(u.last_login_at) },
             { key: 'actions', label: '', render: (u) => (
               <div className="flex">
-                <button className="btn secondary sm" onClick={() => setForm({ ...u, unitId: u.unit_id || '', role: u.role_code, password: '' })}>Modifier</button>
+                <button className="btn secondary sm" onClick={() => setForm({ ...u, unitId: u.unit_id || '', role: u.role_code, password: '', numCaisse: u.num_caisse || '' })}>Modifier</button>
                 <button className="btn secondary sm" onClick={() => resetPassword(u)}>Réinit. mot de passe</button>
                 <button className="btn secondary sm" onClick={() => toggle(u)}>{u.is_active ? 'Désactiver' : 'Réactiver'}</button>
               </div>
@@ -83,8 +95,12 @@ export default function Users() {
           </div>
           <div className="row">
             <Field label="Email"><input value={form.email || ''} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+            <Field label="Numéro de caisse (optionnel)"><input value={form.numCaisse || ''} onChange={(e) => setForm({ ...form, numCaisse: e.target.value })} placeholder="ex. Caisse 1" /></Field>
+          </div>
+          <div className="row">
             {!form.id && <Field label="Mot de passe (min 8 caractères)"><input type="password" value={form.password || ''} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>}
           </div>
+          <p className="muted" style={{ fontSize: 12 }}>À la création, l'utilisateur doit réinitialiser son mot de passe à la première connexion.</p>
         </Modal>
       )}
     </div>

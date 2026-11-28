@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { api } from '../api.js';
 import { Card, Modal, Field, Table, useAsync } from '../components/ui.jsx';
 
-const empty = { code: '', name: '', description: '' };
+const empty = { code: '', name: '', chefUnitName: '' };
 
 export default function Units() {
   const list = useAsync(() => api('GET', '/units'), []);
@@ -24,9 +24,9 @@ export default function Units() {
         <Table
           rows={list.data || []}
           columns={[
-            { key: 'code', label: 'Code' },
+            { key: 'code', label: 'N° unité' },
             { key: 'name', label: 'Nom' },
-            { key: 'description', label: 'Description' },
+            { key: 'chef_unit_name', label: "Chef d'unité", render: (u) => u.chef_unit_name || '—' },
             { key: 'driver_count', label: 'Chauffeurs' },
             { key: 'vehicle_count', label: 'Véhicules' },
             { key: 'actions', label: '', render: (u) => <button className="btn secondary sm" onClick={() => setForm({ ...u })}>Modifier</button> },
@@ -36,9 +36,9 @@ export default function Units() {
       {form && (
         <Modal title={form.id ? "Modifier l'unité" : 'Ajouter une unité'} onClose={() => setForm(null)}
           footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Enregistrer</button></>}>
-          <Field label="Code"><input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></Field>
+          <Field label="Numéro d'unité (1→9+)"><input type="number" min="1" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></Field>
           <Field label="Nom"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-          <Field label="Description"><textarea rows={2} value={form.description || ''} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
+          <Field label="Nom du chef d'unité"><input value={form.chefUnitName || ''} onChange={(e) => setForm({ ...form, chefUnitName: e.target.value })} /></Field>
         </Modal>
       )}
     </div>

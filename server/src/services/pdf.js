@@ -6,6 +6,9 @@ const config = require('../config');
 const LOGO_CANDIDATES = [
   path.join(__dirname, '..', '..', '..', 'uploads', 'LOGO NTL.jpg'),
   path.join(__dirname, '..', '..', '..', 'data', 'assets', 'ntl-logo.jpg'),
+  // Logo embarqué dans le build client (copié par Vite depuis client/public).
+  path.join(__dirname, '..', '..', '..', 'client', 'dist', 'ntl-logo.jpg'),
+  path.join(__dirname, '..', '..', '..', 'client', 'public', 'ntl-logo.jpg'),
 ];
 
 function logoPath() {

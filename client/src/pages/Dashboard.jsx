@@ -1,32 +1,66 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { api, fmtMoney } from '../api.js';
 import { Card, useAsync, Badge } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
+import BarChart, { HBar } from '../components/Chart.jsx';
+
+const COLORS = ['#0f2e4c', '#2f6fb0', '#3a9d6e', '#c98a2b', '#9b59b6', '#16a085', '#e67e22', '#34495e'];
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const isPdg = user.role_code === 'pdg';
+  const [range, setRange] = useState(29); // jours
+
   const dash = useAsync(() => api('GET', '/dashboard'), []);
   const cashiers = useAsync(() => api('GET', '/dashboard/cashiers'), []);
   const units = useAsync(() => api('GET', '/dashboard/units'), []);
-  const evolution = useAsync(() => api('GET', '/dashboard/evolution?days=29'), []);
+  const vehicles = useAsync(() => api('GET', '/dashboard/vehicles'), []);
+  const evolution = useAsync(() => api('GET', `/dashboard/evolution?days=${range}`), [range]);
 
   const f = dash.data?.financiers;
   const o = dash.data?.operatoires;
 
+  const evRows = evolution.data?.rows || [];
+  const barData = evRows.map((r, i) => ({ label: r.date.slice(5), value: r.valide, color: COLORS[i % COLORS.length] }));
+
+  const cashierBars = (cashiers.data || []).slice(0, 12).map((c, i) => ({ label: c.full_name, value: c.valide, color: COLORS[i % COLORS.length] }));
+  const unitBars = (units.data || []).map((u, i) => ({ label: u.name, value: u.valide, color: COLORS[i % COLORS.length] }));
+  const vehicleBars = (vehicles.data || []).slice(0, 10).map((v, i) => ({ label: `${v.registration}`, value: v.valide, color: COLORS[i % COLORS.length] }));
+
+  // KPI financiers
+  const kpis = [
+    { label: 'Recettes attendues', value: fmtMoney(f?.recettes_attendues) },
+    { label: 'Recettes enregistrées', value: fmtMoney(f?.recettes_enregistrees) },
+    { label: 'Recettes validées', value: fmtMoney(f?.recettes_validees), green: true },
+    { label: 'En attente validation', value: fmtMoney(f?.recettes_en_attente), amber: true },
+    { label: 'Total espèces', value: fmtMoney(f?.total_especes) },
+    { label: 'Total Wave', value: fmtMoney(f?.total_wave) },
+    { label: 'Total Orange Money', value: fmtMoney(f?.total_orange) },
+    { label: 'Reste à collecter', value: fmtMoney(f?.reste_a_collecter) },
+  ];
+
   return (
     <div>
-      <Card title={`Tableau de bord — ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`}>
+      <Card title={`Tableau de bord — ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`}
+        actions={
+          <div className="flex">
+            <label className="muted" style={{ fontSize: 13 }}>Période :</label>
+            <select value={range} onChange={(e) => setRange(Number(e.target.value))}>
+              <option value={7}>7 jours</option>
+              <option value={14}>14 jours</option>
+              <option value={29}>29 jours</option>
+              <option value={59}>59 jours</option>
+            </select>
+          </div>
+        }>
+        {isPdg && <div className="pdg-banner" style={{ marginBottom: 12 }}>🔒 Supervision en temps réel — vue lecture seule.</div>}
         <div className="grid cols-4">
-          <div className="kpi"><div className="label">Recettes attendues</div><div className="value">{fmtMoney(f?.recettes_attendues)}</div></div>
-          <div className="kpi"><div className="label">Recettes enregistrées</div><div className="value">{fmtMoney(f?.recettes_enregistrees)}</div></div>
-          <div className="kpi green"><div className="label">Recettes validées</div><div className="value">{fmtMoney(f?.recettes_validees)}</div></div>
-          <div className="kpi amber"><div className="label">En attente validation</div><div className="value">{fmtMoney(f?.recettes_en_attente)}</div></div>
-        </div>
-        <div className="grid cols-4 mt">
-          <div className="kpi"><div className="label">Total espèces</div><div className="value">{fmtMoney(f?.total_especes)}</div></div>
-          <div className="kpi"><div className="label">Total Wave</div><div className="value">{fmtMoney(f?.total_wave)}</div></div>
-          <div className="kpi"><div className="label">Total Orange Money</div><div className="value">{fmtMoney(f?.total_orange)}</div></div>
-          <div className="kpi"><div className="label">Reste à collecter</div><div className="value">{fmtMoney(f?.reste_a_collecter)}</div></div>
+          {kpis.map((k) => (
+            <div key={k.label} className={'kpi ' + (k.green ? 'green' : k.amber ? 'amber' : '')}>
+              <div className="label">{k.label}</div>
+              <div className="value">{k.value}</div>
+            </div>
+          ))}
         </div>
         <div className="grid cols-4 mt">
           <div className="kpi"><div className="label">Chauffeurs actifs</div><div className="value">{o?.chauffeurs_actifs}</div></div>
@@ -42,58 +76,78 @@ export default function Dashboard() {
         </div>
       </Card>
 
+      <Card title="Évolution des recettes validées" className="mb">
+        <BarChart data={barData} money={false} />
+        <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+          Barre = recettes validées par jour (FCFA). Survolez pour les détails.
+        </div>
+      </Card>
+
       <div className="grid cols-2">
-        <Card title="Classement des caissiers">
-          {cashiers.loading ? <div className="empty">Chargement…</div> : (
-            <div className="table-wrap"><table>
-              <thead><tr><th>Caissier</th><th className="text-right">Validé</th><th className="text-right">En cours</th><th className="text-center">Nb</th></tr></thead>
-              <tbody>
-                {(cashiers.data || []).map((c) => (
-                  <tr key={c.id}>
-                    <td>{c.full_name}</td>
-                    <td className="text-right">{fmtMoney(c.valide)}</td>
-                    <td className="text-right">{fmtMoney(c.en_cours)}</td>
-                    <td className="text-center">{c.nb_versements}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
-          )}
+        <Card title="Comparaison des caissiers">
+          {cashiers.loading ? <div className="empty">Chargement…</div> :
+            <>
+              <HBar data={cashierBars} money={false} unit=" FCFA" />
+              <div className="table-wrap mt"><table>
+                <thead><tr><th>Caissier</th><th className="text-right">Validé</th><th className="text-right">En cours</th><th className="text-center">Nb</th></tr></thead>
+                <tbody>
+                  {(cashiers.data || []).map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.full_name}</td>
+                      <td className="text-right">{fmtMoney(c.valide)}</td>
+                      <td className="text-right">{fmtMoney(c.en_cours)}</td>
+                      <td className="text-center">{c.nb_versements}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </>
+          }
         </Card>
 
         <Card title="Comparaison des unités">
           {units.loading ? <div className="empty">Chargement…</div> : (
-            <div className="table-wrap"><table>
-              <thead><tr><th>Unité</th><th className="text-center">Chauffeurs</th><th className="text-center">Véhicules</th><th className="text-right">Validé</th><th className="text-center">Taux</th></tr></thead>
-              <tbody>
-                {(units.data || []).map((u) => (
-                  <tr key={u.id}>
-                    <td>{u.name}</td>
-                    <td className="text-center">{u.chauffeurs}</td>
-                    <td className="text-center">{u.vehicules}</td>
-                    <td className="text-right">{fmtMoney(u.valide)}</td>
-                    <td className="text-center">{u.taux != null ? u.taux + '%' : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
+            <>
+              <HBar data={unitBars} money={false} unit=" FCFA" />
+              <div className="table-wrap mt"><table>
+                <thead><tr><th>Unité</th><th className="text-center">Chauffeurs</th><th className="text-center">Véhicules</th><th className="text-right">Validé</th><th className="text-center">Taux</th></tr></thead>
+                <tbody>
+                  {(units.data || []).map((u) => (
+                    <tr key={u.id}>
+                      <td>{u.name}</td>
+                      <td className="text-center">{u.chauffeurs}</td>
+                      <td className="text-center">{u.vehicules}</td>
+                      <td className="text-right">{fmtMoney(u.valide)}</td>
+                      <td className="text-center">{u.taux != null ? u.taux + '%' : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </>
           )}
         </Card>
       </div>
 
-      <Card title="Évolution des recettes — 30 derniers jours">
-        {evolution.loading ? <div className="empty">Chargement…</div> : (
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 140, padding: '8px 4px 0' }}>
-            {(evolution.data?.rows || []).map((r) => {
-              const max = Math.max(1, ...(evolution.data?.rows || []).map((x) => x.valide));
-              return (
-                <div key={r.date} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
-                  <div style={{ width: '100%', maxWidth: 28, background: 'var(--navy)', borderRadius: '4px 4px 0 0', height: `${(r.valide / max) * 100}%`, minHeight: 2 }} title={`${r.date} : ${fmtMoney(r.valide)}`} />
-                  <div style={{ fontSize: 8, color: 'var(--text-muted)', marginTop: 4 }}>{r.date.slice(5)}</div>
-                </div>
-              );
-            })}
-          </div>
+      <Card title="Comparaison des véhicules" className="mt">
+        {vehicles.loading ? <div className="empty">Chargement…</div> : (
+          <>
+            <HBar data={vehicleBars} money={false} unit=" FCFA" />
+            <div className="table-wrap mt"><table>
+              <thead><tr><th>Véhicule</th><th>Marque / modèle</th><th>Chauffeur</th><th className="text-right">Validé</th><th className="text-center">Taux</th><th>Statut</th></tr></thead>
+              <tbody>
+                {(vehicles.data || []).map((v) => (
+                  <tr key={v.id}>
+                    <td>{v.registration}</td>
+                    <td>{v.brand} {v.model}</td>
+                    <td>{v.driver_last_name ? `${v.driver_last_name} ${v.driver_first_name}` : '—'}</td>
+                    <td className="text-right">{fmtMoney(v.valide)}</td>
+                    <td className="text-center">{v.taux != null ? v.taux + '%' : '—'}</td>
+                    <td><Badge status={v.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+          </>
         )}
       </Card>
     </div>

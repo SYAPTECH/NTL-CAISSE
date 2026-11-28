@@ -8,6 +8,16 @@ const { getDb } = require('./db/database');
 const { notFound, errorHandler } = require('./middleware/error');
 const { audit, generateDailyCollections } = require('./services/businessRules');
 const { runSupervisionJob, createAlert } = require('./services/alerts');
+const { blockReadOnly } = require('./middleware/auth');
+
+// Applique le blocage des mutations pour les profils en lecture seule (PDG).
+// Les routers disposent déjà de `router.use(authenticate)` ; on ajoute
+// `blockReadOnly` juste après, dans l'ordre d'exécution des middlewares.
+function securedRouter(path) {
+  const router = require(path);
+  router.use(blockReadOnly);
+  return router;
+}
 
 function createApp() {
   const app = express();
@@ -17,21 +27,21 @@ function createApp() {
 
   // Routes API
   app.use('/api/auth', require('./routes/auth'));
-  app.use('/api/users', require('./routes/users'));
-  app.use('/api/units', require('./routes/units'));
-  app.use('/api/drivers', require('./routes/drivers'));
-  app.use('/api/vehicles', require('./routes/vehicles'));
-  app.use('/api/assignments', require('./routes/assignments'));
-  app.use('/api/rest-days', require('./routes/restdays'));
-  app.use('/api/targets', require('./routes/targets'));
-  app.use('/api/payments', require('./routes/payments'));
-  app.use('/api/cash', require('./routes/cash'));
-  app.use('/api/dashboard', require('./routes/dashboard'));
-  app.use('/api/reports', require('./routes/reports'));
-  app.use('/api/alerts', require('./routes/alerts'));
-  app.use('/api/settings', require('./routes/settings'));
-  app.use('/api/audit', require('./routes/audit'));
-  app.use('/api/backups', require('./routes/backups'));
+  app.use('/api/users', securedRouter('./routes/users'));
+  app.use('/api/units', securedRouter('./routes/units'));
+  app.use('/api/drivers', securedRouter('./routes/drivers'));
+  app.use('/api/vehicles', securedRouter('./routes/vehicles'));
+  app.use('/api/assignments', securedRouter('./routes/assignments'));
+  app.use('/api/rest-days', securedRouter('./routes/restdays'));
+  app.use('/api/targets', securedRouter('./routes/targets'));
+  app.use('/api/payments', securedRouter('./routes/payments'));
+  app.use('/api/cash', securedRouter('./routes/cash'));
+  app.use('/api/dashboard', securedRouter('./routes/dashboard'));
+  app.use('/api/reports', securedRouter('./routes/reports'));
+  app.use('/api/alerts', securedRouter('./routes/alerts'));
+  app.use('/api/settings', securedRouter('./routes/settings'));
+  app.use('/api/audit', securedRouter('./routes/audit'));
+  app.use('/api/backups', securedRouter('./routes/backups'));
 
   // Health
   app.get('/api/health', (req, res) => res.json({ ok: true, app: config.appName, developer: config.developer }));

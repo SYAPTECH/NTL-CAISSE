@@ -4,15 +4,27 @@ import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx
 
 const emptyForm = { vehicleIdentifier: '', registration: '', brand: '', model: '', type: 'camion', unitId: '', dailyTargetAmount: '', observations: '', status: 'en_service' };
 
+const TYPES = [
+  { code: 'camion', label: 'Camion' },
+  { code: 'pick-up', label: 'Pick-up' },
+  { code: 'berline', label: 'Berline' },
+  { code: 'camionnette', label: 'Camionnette' },
+];
+
 export default function Vehicles() {
   const list = useAsync(() => api('GET', '/vehicles'), []);
+  const [catalog, setCatalog] = useState({ marques_modeles: [], types: TYPES });
   const [units, setUnits] = useState([]);
   const [q, setQ] = useState('');
   const [form, setForm] = useState(null);
   const [detail, setDetail] = useState(null);
   const [msg, setMsg] = useState('');
 
-  React.useEffect(() => { api('GET', '/units').then(setUnits).catch(() => {}); }, []);
+  React.useEffect(() => {
+    Promise.all([api('GET', '/vehicles/modeles'), api('GET', '/units')])
+      .then(([c, u]) => { setCatalog(c); setUnits(u); })
+      .catch(() => {});
+  }, []);
 
   const filtered = (list.data || []).filter((v) => !q || [v.registration, v.vehicle_identifier, v.brand, v.model].join(' ').toLowerCase().includes(q.toLowerCase()));
 
@@ -23,6 +35,10 @@ export default function Vehicles() {
       else await api('POST', '/vehicles', body);
       setMsg('Véhicule enregistré'); setForm(null); list.reload();
     } catch (e) { setMsg(e.message); }
+  };
+
+  const applySuggestion = (s) => {
+    setForm((f) => ({ ...f, brand: s.marque, model: s.modele }));
   };
 
   return (
@@ -37,7 +53,7 @@ export default function Vehicles() {
           columns={[
             { key: 'registration', label: 'Immatriculation' },
             { key: 'vehicle', label: 'Véhicule', render: (v) => `${v.brand} ${v.model} (${v.vehicle_identifier})` },
-            { key: 'type', label: 'Type' },
+            { key: 'type', label: 'Type', render: (v) => TYPES.find((t) => t.code === v.type)?.label || v.type },
             { key: 'unit_name', label: 'Unité' },
             { key: 'driver', label: 'Chauffeur', render: (v) => (v.driver_matricule ? `${v.driver_matricule} ${v.driver_last_name} ${v.driver_first_name}` : '—') },
             { key: 'status', label: 'Statut', render: (v) => <Badge status={v.status} /> },
@@ -51,6 +67,19 @@ export default function Vehicles() {
         />
       </Card>
 
+      <Card title="Référence marques / modèles" className="mt">
+        <div className="flex wrap" style={{ gap: 8 }}>
+          {catalog.marques_modeles.map((s) => (
+            <button key={s.marque + s.modele} className="btn secondary sm" onClick={() => applySuggestion(s)}>
+              {s.marque} {s.modele}
+            </button>
+          ))}
+        </div>
+        <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+          Cliquez sur une référence pour l'appliquer. Vous pouvez aussi saisir librement une autre marque/modèle.
+        </p>
+      </Card>
+
       {form && (
         <Modal title={form.id ? 'Modifier le véhicule' : 'Ajouter un véhicule'} onClose={() => setForm(null)}
           footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Enregistrer</button></>}>
@@ -59,20 +88,25 @@ export default function Vehicles() {
             <Field label="Immatriculation"><input value={form.registration} onChange={(e) => setForm({ ...form, registration: e.target.value })} /></Field>
           </div>
           <div className="row">
-            <Field label="Marque"><input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></Field>
-            <Field label="Modèle"><input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} /></Field>
+            <Field label="Marque (saisie libre)">
+              <input list="marques-list" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} placeholder="SUZUKI, TOYOTA, …" />
+              <datalist id="marques-list">{catalog.marques_modeles.map((s) => <option key={s.marque} value={s.marque} />)}</datalist>
+            </Field>
+            <Field label="Modèle (saisie libre)">
+              <input list="modeles-list" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="SPRESSO, VITZ, …" />
+              <datalist id="modeles-list">{catalog.marques_modeles.map((s) => <option key={s.modele} value={s.modele} />)}</datalist>
+            </Field>
           </div>
           <div className="row">
             <Field label="Type">
               <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                <option>camion</option><option>camionette</option><option>fourgon</option><option>bus</option>
+                {TYPES.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
               </select>
             </Field>
             <Field label="Unité">
               <select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })}>
                 <option value="">—</option>
-                {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-              </select>
+                {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}              </select>
             </Field>
           </div>
           <div className="row">

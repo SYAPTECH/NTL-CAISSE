@@ -1,4 +1,4 @@
-// Seed NTL CAISSE — données de démonstration (SYAPTECH).
+// Seed NTL GESTION CAISSE — données de démonstration (SYAPTECH).
 // Utilisation : DB_FILE=./data/ntl-caisse.demo.db node server/src/seed/seed.js
 // Les données de démonstration sont stockées dans un fichier séparé des données réelles.
 require('dotenv').config();
@@ -14,14 +14,17 @@ const isDemo = /demo/i.test(process.env.DB_FILE || '');
 // ---------------------------------------------------------------- rôles
 const roles = [
   ['administrateur', 'Administrateur de l\'application'],
-  ['direction', 'Direction NTL'],
+  ['direction', 'DEX — Directeur d\'Exploitation'],
   ['financier', 'Responsable financier / Comptabilité'],
   ['caissier', 'Caissier'],
   ['responsable_unite', 'Responsable d\'unité'],
+  ['pdg', 'PDG — Supervision (lecture seule)'],
 ];
 const roleIds = {};
 for (const [code, name] of roles) {
   db.prepare('INSERT INTO roles (code, name) VALUES (?,?) ON CONFLICT(code) DO NOTHING').run(code, name);
+  // Maintenir le libellé à jour même si le rôle existe déjà.
+  db.prepare('UPDATE roles SET name=? WHERE code=?').run(name, code);
   roleIds[code] = db.prepare('SELECT id FROM roles WHERE code=?').get(code).id;
 }
 
@@ -33,6 +36,7 @@ const permissions = [
   ['validation_financiere', 'Validation financière (2ème validation)'],
   ['consultation_tous', 'Consultation de toutes les opérations'],
   ['supervision_technique', 'Sauvegardes et supervision technique'],
+  ['pdg_lecture_seule', 'Supervision PDG — lecture seule'],
 ];
 for (const [code, name] of permissions) {
   db.prepare('INSERT INTO permissions (code, name) VALUES (?,?) ON CONFLICT(code) DO NOTHING').run(code, name);
@@ -44,56 +48,69 @@ for (const [code] of permissions) {
 for (const code of ['consultation_tous', 'validation_financiere']) {
   grant.run(roleIds.financier, db.prepare('SELECT id FROM permissions WHERE code=?').get(code).id);
 }
+// PDG : lecture seule sur l'ensemble des opérations.
+for (const code of ['consultation_tous', 'pdg_lecture_seule']) {
+  grant.run(roleIds.pdg, db.prepare('SELECT id FROM permissions WHERE code=?').get(code).id);
+}
 
 // ---------------------------------------------------------------- unités
-db.prepare('INSERT INTO units (code, name, description) VALUES (?,?,?) ON CONFLICT(code) DO NOTHING')
-  .run('UN1', 'Unité Dakar Centre', 'Unité de transport urbain — Dakar centre');
-db.prepare('INSERT INTO units (code, name, description) VALUES (?,?,?) ON CONFLICT(code) DO NOTHING')
-  .run('UN2', 'Unité Thiès', 'Unité de transport interurbain — Thiès');
+// Numéros d'unité numériques (1..9+), avec le nom du chef d'unité.
+db.prepare('INSERT INTO units (code, name, chef_unit_name) VALUES (?,?,?) ON CONFLICT(code) DO NOTHING')
+  .run('1', 'Unité Dakar Centre', 'Ousmane Ndiaye');
+db.prepare('INSERT INTO units (code, name, chef_unit_name) VALUES (?,?,?) ON CONFLICT(code) DO NOTHING')
+  .run('2', 'Unité Thiès', 'Aminato Tall');
+// Mise à jour du chef d'unité (idempotente).
+db.prepare('UPDATE units SET chef_unit_name=? WHERE code=?').run('Ousmane Ndiaye', '1');
+db.prepare('UPDATE units SET chef_unit_name=? WHERE code=?').run('Aminato Tall', '2');
 const unitIds = db.prepare('SELECT id, code FROM units ORDER BY id').all().reduce((m, u) => (m[u.code] = u.id, m), {});
 
 // ---------------------------------------------------------------- utilisateurs
+// num_caisse : numéro de caisse attribué. PDG ajouté. must_change_password=1
+// pour imposer la réinitialisation obligatoire à la première connexion.
 const users = [
-  ['admin', 'Administrateur NTL', 'administrateur', null, 'Admin@ntl!2026'],
-  ['direction', 'Directeur NTL', 'direction', null, 'Direction@ntl!2026'],
-  ['financier', 'Comptable NTL', 'financier', null, 'Financier@ntl!2026'],
-  ['caissier1', 'Marie Ndao', 'caissier', 'UN1', 'Caisse@ntl!2026'],
-  ['caissier2', 'Ibrahima Sow', 'caissier', 'UN2', 'Caisse@ntl!2026'],
-  ['resp1', 'Ousmane Ndiaye', 'responsable_unite', 'UN1', 'Resp@ntl!2026'],
-  ['resp2', 'Aminato Tall', 'responsable_unite', 'UN2', 'Resp@ntl!2026'],
+  ['admin', 'Administrateur NTL', 'administrateur', null, null, 'Admin@ntl!2026'],
+  ['direction', 'Directeur d\'Exploitation', 'direction', null, null, 'Direction@ntl!2026'],
+  ['financier', 'Comptable NTL', 'financier', null, null, 'Financier@ntl!2026'],
+  ['caissier1', 'Marie Ndao', 'caissier', '1', 'Caisse 1', 'Caisse@ntl!2026'],
+  ['caissier2', 'Ibrahima Sow', 'caissier', '2', 'Caisse 2', 'Caisse@ntl!2026'],
+  ['resp1', 'Ousmane Ndiaye', 'responsable_unite', '1', null, 'Resp@ntl!2026'],
+  ['resp2', 'Aminato Tall', 'responsable_unite', '2', null, 'Resp@ntl!2026'],
+  ['pdg', 'PDG NTL', 'pdg', null, null, 'Pdg@ntl!2026'],
 ];
 const userIds = {};
-for (const [username, fullName, role, unit, pwd] of users) {
+for (const [username, fullName, role, unit, numCaisse, pwd] of users) {
   db.prepare(
-    `INSERT INTO users (username, password_hash, full_name, role_id, unit_id, must_change_password)
-     VALUES (?,?,?,?,?,0) ON CONFLICT(username) DO NOTHING`
-  ).run(username, bcrypt.hashSync(pwd, 10), fullName, roleIds[role], unit ? unitIds[unit] : null);
+    `INSERT INTO users (username, password_hash, full_name, role_id, unit_id, num_caisse, must_change_password)
+     VALUES (?,?,?,?,?,?,1) ON CONFLICT(username) DO NOTHING`
+  ).run(username, bcrypt.hashSync(pwd, 10), fullName, roleIds[role], unit ? unitIds[unit] : null, numCaisse || null);
   userIds[username] = db.prepare('SELECT id FROM users WHERE username=?').get(username).id;
 }
 
 // ---------------------------------------------------------------- chauffeurs
 const drivers = [
-  ['D001', 'Ndiaye', 'El Hadji', '771111001', 'UN1', 'V001'],
-  ['D002', 'Sow', 'Ibrahima', '771111002', 'UN1', 'V002'],
-  ['D003', 'Ndoye', 'Marie', '771111003', 'UN2', 'V003'],
-  ['D004', 'Tall', 'Ousmane', '771111004', 'UN2', null],
-  ['D005', 'Diallo', 'Abdou', '771111005', 'UN1', 'V004'],
+  ['D001', 'Ndiaye', 'El Hadji', '771111001', '1', 'V001'],
+  ['D002', 'Sow', 'Ibrahima', '771111002', '1', 'V002'],
+  ['D003', 'Ndoye', 'Marie', '771111003', '2', 'V003'],
+  ['D004', 'Tall', 'Ousmane', '771111004', '2', null],
+  ['D005', 'Diallo', 'Abdou', '771111005', '1', 'V004'],
 ];
 const driverIds = {};
 for (const [mat, ln, fn, phone, unit, veh] of drivers) {
   db.prepare(
     `INSERT INTO drivers (matricule, last_name, first_name, phone, unit_id, vehicle_id, entry_date, daily_target_amount)
-     VALUES (?,?,?,?,?,?,?,30000) ON CONFLICT(matricule) DO NOTHING`
-  ).run(mat, ln, fn, phone, unitIds[unit], veh ? null : null, '2024-01-15');
+     VALUES (?,?,?,?,?,NULL,?,30000) ON CONFLICT(matricule) DO NOTHING`
+  ).run(mat, ln, fn, phone, unitIds[unit], '2024-01-15');
   driverIds[mat] = db.prepare('SELECT id FROM drivers WHERE matricule=?').get(mat).id;
 }
 
 // ---------------------------------------------------------------- véhicules
+// Marques/modèles issue de la liste déroulante (SUZUKI SPRESSO, TOYOTA VITZ,
+// SUZUKI DZIRE, SUZUKI CELERIO). Types : Camion, Pick-up, Berline, Camionnette.
 const vehicles = [
-  ['V001', 'A-123-B', 'IVECO', 'Trakker', 'camion', 'UN1'],
-  ['V002', 'B-456-C', 'Mercedes', 'Actros', 'camion', 'UN1'],
-  ['V003', 'C-789-D', 'Renault', 'Magnum', 'camion', 'UN2'],
-  ['V004', 'D-012-E', 'Volvo', 'FH16', 'camion', 'UN1'],
+  ['V001', 'A-123-B', 'SUZUKI', 'SPRESSO', 'camion', '1'],
+  ['V002', 'B-456-C', 'TOYOTA', 'VITZ', 'berline', '1'],
+  ['V003', 'C-789-D', 'SUZUKI', 'DZIRE', 'pick-up', '2'],
+  ['V004', 'D-012-E', 'SUZUKI', 'CELERIO', 'camionnette', '1'],
 ];
 const vehicleIds = {};
 for (const [id, reg, brand, model, type, unit] of vehicles) {
@@ -178,13 +195,14 @@ if (isDemo) {
     `INSERT INTO cash_sessions (cash_register_id, session_date, opened_by, opening_balance) VALUES (?,?,?,0)`
   ).run(reg.lastInsertRowid, today, userIds.caissier1);
   db.prepare(`UPDATE payments SET cash_session_id=? WHERE id IN (?,?)`).run(sess.lastInsertRowid, p1, p2);
-  db.prepare(`UPDATE payments SET unit_id=? WHERE cash_session_id=?`).run(unitIds.UN1, sess.lastInsertRowid);
-  db.prepare(`UPDATE payments SET unit_id=? WHERE cash_session_id=?`).run(unitIds.UN2, sess.lastInsertRowid);
+  db.prepare(`UPDATE payments SET unit_id=? WHERE cash_session_id=?`).run(unitIds['1'], sess.lastInsertRowid);
+  db.prepare(`UPDATE payments SET unit_id=? WHERE cash_session_id=?`).run(unitIds['2'], sess.lastInsertRowid);
 
   const fin = db.prepare(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.code='financier' LIMIT 1`).get();
-  alertPendingValidation(db, { id: p2, receipt_number: db.prepare('SELECT receipt_number FROM payments WHERE id=?').get(p2).receipt_number, amount: 15000, unit_id: unitIds.UN1, driver_name: 'Sow Ibrahima' }, fin.id);
+  alertPendingValidation(db, { id: p2, receipt_number: db.prepare('SELECT receipt_number FROM payments WHERE id=?').get(p2).receipt_number, amount: 15000, unit_id: unitIds['1'], driver_name: 'Sow Ibrahima' }, fin.id);
 }
 
 console.log(`Seed terminé. Données ${isDemo ? 'DÉMONSTRATION' : 'principales'} injectées.`);
 console.log('Comptes : admin/Admin@ntl!2026, direction/Direction@ntl!2026, financier/Financier@ntl!2026,');
-console.log('          caissier1/Caisse@ntl!2026, caissier2/Caisse@ntl!2026, resp1/Resp@ntl!2026, resp2/Resp@ntl!2026');
+console.log('          caissier1/Caisse@ntl!2026, caissier2/Caisse@ntl!2026, resp1/Resp@ntl!2026, resp2/Resp@ntl!2026,');
+console.log('          pdg/Pdg@ntl!2026');

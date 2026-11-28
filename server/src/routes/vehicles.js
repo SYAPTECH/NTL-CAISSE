@@ -6,6 +6,20 @@ const { audit } = require('../services/businessRules');
 const router = express.Router();
 router.use(authenticate);
 
+// Marques/modèles suggérés (NTL GESTION CAISSE) — liste déroulante + saisie libre.
+const MARQUES_MODELES = [
+  { marque: 'SUZUKI', modele: 'SPRESSO' },
+  { marque: 'TOYOTA', modele: 'VITZ' },
+  { marque: 'SUZUKI', modele: 'DZIRE' },
+  { marque: 'SUZUKI', modele: 'CELERIO' },
+];
+const TYPES_AUTORISES = ['camion', 'pick-up', 'berline', 'camionnette'];
+
+// Catalogue des marques/modèles pour la liste déroulante du frontend.
+router.get('/modeles', (req, res) => {
+  res.json({ marques_modeles: MARQUES_MODELES, types: TYPES_AUTORISES });
+});
+
 router.get('/', (req, res) => {
   const db = getDb();
   const { unitId, status, q } = req.query;
@@ -60,12 +74,16 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
+  const typeVal = req.body.type || 'camion';
+  if (!TYPES_AUTORISES.includes(typeVal)) {
+    return res.status(400).json({ error: 'Type de véhicule invalide. Valeurs autorisées : ' + TYPES_AUTORISES.join(', ') });
+  }
   const db = getDb();
   try {
     const info = db.prepare(
       `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
        VALUES (?,?,?,?,?,?,?,?)`
-    ).run(vehicleIdentifier, registration, brand, model, type || 'camion',
+    ).run(vehicleIdentifier, registration, brand, model, typeVal,
       unitId || null, dailyTargetAmount || 0, observations || null);
     audit(req.user, 'creation_vehicule', 'vehicle', info.lastInsertRowid, { registration });
     res.status(201).json({ id: info.lastInsertRowid });
@@ -82,11 +100,15 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
+  const typeFinal = type || v.type;
+  if (!TYPES_AUTORISES.includes(typeFinal)) {
+    return res.status(400).json({ error: `Type de véhicule invalide. Valeurs autorisées : ${TYPES_AUTORISES.join(', ')}` });
+  }
   db.prepare(
     `UPDATE vehicles SET brand=?, model=?, type=?, unit_id=?, status=?, daily_target_amount=?, observations=?, updated_at=datetime('now')
      WHERE id=?`
   ).run(
-    brand || v.brand, model || v.model, type || v.type,
+    brand || v.brand, model || v.model, typeFinal,
     unitId !== undefined ? unitId : v.unit_id,
     status || v.status,
     dailyTargetAmount !== undefined ? dailyTargetAmount : v.daily_target_amount,

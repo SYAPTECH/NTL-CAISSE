@@ -118,6 +118,27 @@ export default function Payments() {
     await apiDownload('GET', `/payments/${detail.id}/receipt?format=${type}`, `receipt-${detail.receipt_number}.${type}`);
   };
 
+  // Partage par e-mail : ouvre le client mail avec un texte préredigé + lien.
+  const shareByEmail = () => {
+    const subject = `Reçu de versement ${detail.receipt_number} — NTL GESTION CAISSE`;
+    const body = [
+      `Bonjour,`,
+      ``,
+      `Voici le reçu du versement n° ${detail.receipt_number} :`,
+      `• Chauffeur : ${detail.driver_matricule} ${detail.driver_last_name} ${detail.driver_first_name}`,
+      `• Véhicule : ${detail.vehicle_registration || '—'}`,
+      `• Montant : ${fmtMoney(detail.amount)} (${(detail.payment_method || '').replace('_', ' ')})`,
+      `• Date : ${fmtDateTime(detail.payment_date)}`,
+      `• Statut : ${detail.status}`,
+      ``,
+      `Document disponible dans l'application NTL GESTION CAISSE (NDAW TRANSPORTS LOGISTIQUE).`,
+      ``,
+      `Cordialement,`,
+      `NTL GESTION CAISSE`,
+    ].join('\n');
+    window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+
   return (
     <div>
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
@@ -222,6 +243,7 @@ export default function Payments() {
             <div className="flex">
               <button className="btn secondary" onClick={() => download('pdf')}>Reçu PDF</button>
               <button className="btn secondary" onClick={() => download('xlsx')}>Reçu Excel</button>
+              <button className="btn secondary" onClick={shareByEmail}>✉️ Partager par e-mail</button>
             </div>
           }>
           <div className="detail-grid">

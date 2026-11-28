@@ -76,12 +76,23 @@ router.get('/me', authenticate, (req, res) => {
   res.json({
     id: req.user.id, username: req.user.username, full_name: req.user.full_name,
     email: req.user.email, role_code: req.user.role_code, unit_id: req.user.unit_id,
+    num_caisse: req.user.num_caisse || null, profile_photo: req.user.profile_photo || null,
     must_change_password: req.user.must_change_password,
+    last_login_at: req.user.last_login_at || null,
   });
 });
 
 router.post('/change-password', authenticate, (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
+  // Règle de sécurité : un changement de mot de passe autonome est autorisé
+  // UNIQUEMENT lors d'une réinitialisation admin (première connexion ou reset).
+  // Sinon, l'utilisateur doit SAUCER une demande de changement à l'administrateur.
+  if (!req.user.must_change_password) {
+    return res.status(403).json({
+      error: 'Tout changement de mot de passe doit être demandé à l\'administrateur (réinitialisation).',
+      code: 'ADMIN_RESET_REQUIRED',
+    });
+  }
   if (!newPassword || newPassword.length < 8) {
     return res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 8 caractères' });
   }

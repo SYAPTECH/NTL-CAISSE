@@ -69,4 +69,16 @@ function requirePermission(code) {
   };
 }
 
-module.exports = { authenticate, requireRole, requirePermission, signTokens };
+// Rôles en lecture seule (supervision). Interdit toute mutation côté serveur,
+// même indirecte — la sécurité ne repose pas sur le frontend.
+const READ_ONLY_ROLES = new Set(['pdg']);
+const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+function blockReadOnly(req, res, next) {
+  if (!req.user) return next();
+  if (READ_ONLY_ROLES.has(req.user.role_code) && MUTATION_METHODS.has(req.method)) {
+    return res.status(403).json({ error: 'Accès en lecture seule : toute modification est interdite pour ce profil' });
+  }
+  next();
+}
+
+module.exports = { authenticate, requireRole, requirePermission, blockReadOnly, signTokens };

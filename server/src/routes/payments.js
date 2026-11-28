@@ -435,8 +435,8 @@ router.post('/sync', requireRole('caissier'), (req, res) => {
   res.json({ results });
 });
 
-// ---------------------------------------------------------------- reçu PDF
-router.get('/:id/receipt', (req, res) => {
+// ---------------------------------------------------------------- reçu PDF / Excel
+router.get('/:id/receipt', async (req, res) => {
   const db = getDb();
   const p = db.prepare(
     `SELECT p.*, d.last_name AS driver_last_name, d.first_name AS driver_first_name, d.matricule,
@@ -457,10 +457,23 @@ router.get('/:id/receipt', (req, res) => {
   if (req.user.role_code === 'responsable_unite' && p.unit_id !== req.user.unit_id) {
     return res.status(403).json({ error: 'Accès refusé' });
   }
+  const driver = { last_name: p.driver_last_name, first_name: p.driver_first_name, matricule: p.matricule };
+  const vehicle = p.vehicle_registration ? { brand: p.vehicle_brand, model: p.vehicle_model, registration: p.vehicle_registration } : null;
+  const cashier = { full_name: p.cashier_name };
+
+  // Format Excel (reçu professionnel avec identité NTL / NDAW TRANSPORTS LOGISTIQUE).
+  if (req.query.format === 'xlsx') {
+    const { receiptExcel, workbookBuffer } = require('../services/excel');
+    const wb = await receiptExcel(p, driver, vehicle, cashier);
+    const buf = await workbookBuffer(wb);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `inline; filename="recu-${p.receipt_number}.xlsx"`);
+    return res.send(Buffer.from(buf));
+  }
+
+  // Format PDF par défaut.
   const { receiptPdf } = require('../services/pdf');
-  const doc = receiptPdf(p, { last_name: p.driver_last_name, first_name: p.driver_first_name, matricule: p.matricule },
-    p.vehicle_registration ? { brand: p.vehicle_brand, model: p.vehicle_model, registration: p.vehicle_registration } : null,
-    p.cashier_name ? { full_name: p.cashier_name } : { full_name: p.cashier_name });
+  const doc = receiptPdf(p, driver, vehicle, cashier);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="recu-${p.receipt_number}.pdf"`);
   doc.pipe(res);

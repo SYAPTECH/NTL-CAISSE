@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation, useNavigate, Link } from 'react-r
 import { api, getToken, clearTokens } from './api.js';
 import Watermark from './components/Watermark.jsx';
 import Login from './pages/Login.jsx';
+import ChangePassword from './pages/ChangePassword.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Drivers from './pages/Drivers.jsx';
 import Vehicles from './pages/Vehicles.jsx';
@@ -10,6 +11,8 @@ import Assignments from './pages/Assignments.jsx';
 import RestDays from './pages/RestDays.jsx';
 import Units from './pages/Units.jsx';
 import Users from './pages/Users.jsx';
+import Roles from './pages/Roles.jsx';
+import Profile from './pages/Profile.jsx';
 import Targets from './pages/Targets.jsx';
 import Payments from './pages/Payments.jsx';
 import Cash from './pages/Cash.jsx';
@@ -22,31 +25,45 @@ import Backups from './pages/Backups.jsx';
 const AuthCtx = createContext(null);
 export const useAuth = () => useContext(AuthCtx);
 
+const ALL = ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'];
+
 const NAV = [
   { group: 'Supervision', items: [
-    { to: '/', label: 'Tableau de bord', icon: '📊', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite'] },
-    { to: '/alerts', label: 'Alertes', icon: '🔔', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite'] },
+    { to: '/', label: 'Tableau de bord', icon: '📊', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
+    { to: '/alerts', label: 'Alertes', icon: '🔔', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
   ]},
   { group: 'Opérations', items: [
-    { to: '/drivers', label: 'Chauffeurs', icon: '👤', roles: ['administrateur', 'direction', 'responsable_unite'] },
-    { to: '/vehicles', label: 'Véhicules', icon: '🚚', roles: ['administrateur', 'direction', 'responsable_unite'] },
-    { to: '/assignments', label: 'Affectations', icon: '🔗', roles: ['administrateur', 'direction', 'responsable_unite'] },
-    { to: '/rest-days', label: 'Repos & absences', icon: '📅', roles: ['administrateur', 'direction', 'responsable_unite'] },
-    { to: '/units', label: 'Unités', icon: '🏢', roles: ['administrateur', 'direction', 'responsable_unite'] },
+    { to: '/drivers', label: 'Chauffeurs', icon: '👤', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },
+    { to: '/vehicles', label: 'Véhicules', icon: '🚚', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },
+    { to: '/assignments', label: 'Affectations', icon: '🔗', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },
+    { to: '/rest-days', label: 'Repos & absences', icon: '📅', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },
+    { to: '/units', label: 'Unités', icon: '🏢', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },
   ]},
   { group: 'Finance', items: [
-    { to: '/payments', label: 'Versements', icon: '💰', roles: ['administrateur', 'direction', 'financier', 'caissier'] },
-    { to: '/cash', label: 'Caisses', icon: '🧾', roles: ['administrateur', 'direction', 'financier', 'caissier'] },
-    { to: '/targets', label: 'Recettes & échéances', icon: '🎯', roles: ['administrateur', 'direction', 'financier', 'responsable_unite'] },
-    { to: '/reports', label: 'Rapports', icon: '📈', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite'] },
+    { to: '/payments', label: 'Versements', icon: '💰', roles: ['administrateur', 'direction', 'financier', 'caissier', 'pdg'] },
+    { to: '/cash', label: 'Caisses', icon: '🧾', roles: ['administrateur', 'direction', 'financier', 'caissier', 'pdg'] },
+    { to: '/targets', label: 'Recettes & échéances', icon: '🎯', roles: ['administrateur', 'direction', 'financier', 'responsable_unite', 'pdg'] },
+    { to: '/reports', label: 'Rapports', icon: '📈', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
   ]},
   { group: 'Administration', items: [
-    { to: '/users', label: 'Utilisateurs', icon: '🔐', roles: ['administrateur', 'direction'] },
+    { to: '/users', label: 'Utilisateurs', icon: '🔐', roles: ['administrateur', 'direction', 'pdg'] },
+    { to: '/roles', label: 'Rôles & permissions', icon: '🛡️', roles: ['administrateur'] },
     { to: '/settings', label: 'Paramètres', icon: '⚙️', roles: ['administrateur', 'direction'] },
-    { to: '/audit', label: "Journal d'audit", icon: '📜', roles: ['administrateur', 'direction'] },
-    { to: '/backups', label: 'Sauvegardes', icon: '💾', roles: ['administrateur'] },
+    { to: '/audit', label: "Journal d'audit", icon: '📜', roles: ['administrateur', 'direction', 'pdg'] },
+    { to: '/backups', label: 'Sauvegardes', icon: '💾', roles: ['administrateur', 'pdg'] },
   ]},
 ];
+
+const ROLE_LABELS = {
+  administrateur: 'Administrateur',
+  direction: 'DEX — Directeur d\'Exploitation',
+  financier: 'Comptable',
+  caissier: 'Caissier',
+  responsable_unite: 'Responsable d\'unité',
+  pdg: 'PDG — Supervision',
+};
+
+function roleLabel(code) { return ROLE_LABELS[code] || code.replace('_', ' '); }
 
 function Layout({ user, onLogout, children }) {
   const [open, setOpen] = useState(false);
@@ -57,8 +74,9 @@ function Layout({ user, onLogout, children }) {
     localStorage.setItem('ntl_theme', theme);
   }, [theme]);
 
+  const isPdg = user.role_code === 'pdg';
   const items = NAV.flatMap((g) => g.items).filter((it) => it.roles.includes(user.role_code));
-  const current = items.find((it) => it.to === location.pathname) || { label: 'NTL CAISSE' };
+  const current = items.find((it) => it.to === location.pathname) || { label: 'NTL GESTION CAISSE' };
 
   return (
     <div className="app-shell">
@@ -67,8 +85,8 @@ function Layout({ user, onLogout, children }) {
         <div className="brand">
           <div className="logo">NTL</div>
           <div>
-            <b>NTL CAISSE</b>
-            <small>Ndaw Transport Logistique</small>
+            <b>NTL GESTION CAISSE</b>
+            <small>NDAW TRANSPORTS LOGISTIQUE</small>
           </div>
         </div>
         <nav className="nav">
@@ -101,16 +119,25 @@ function Layout({ user, onLogout, children }) {
             <button className="btn secondary sm" onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}>
               {theme === 'light' ? '🌙' : '☀️'}
             </button>
+            <Link to="/profile" className="btn secondary sm" onClick={() => setOpen(false)}>Mon profil</Link>
             <div className="user-chip">
               <div className="avatar">{(user.full_name || 'U').slice(0, 1)}</div>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600 }}>{user.full_name}</div>
-                <div className="muted" style={{ fontSize: 11 }}>{user.role_code.replace('_', ' ')}</div>
+                <div className="muted" style={{ fontSize: 11 }}>
+                  {roleLabel(user.role_code)}
+                  {isPdg && ' — lecture seule'}
+                </div>
               </div>
             </div>
             <button className="btn secondary sm" onClick={onLogout}>Déconnexion</button>
           </div>
         </div>
+        {isPdg && (
+          <div className="pdg-banner">
+            🔒 Vue PDG — supervision en temps réel. Aucune modification n'est autorisée sur ce profil.
+          </div>
+        )}
         <div className="content">{children}</div>
       </div>
     </div>
@@ -146,6 +173,17 @@ export default function App() {
     </AuthCtx.Provider>
   );
 
+  // Réinitialisation obligatoire du mot de passe : l'accès est bloqué jusqu'à la validation.
+  if (user && user.must_change_password) {
+    return (
+      <AuthCtx.Provider value={{ user, setUser }}>
+        <Routes>
+          <Route path="*" element={<ChangePassword />} />
+        </Routes>
+      </AuthCtx.Provider>
+    );
+  }
+
   return (
     <AuthCtx.Provider value={{ user, setUser }}>
       <Layout user={user} onLogout={onLogout}>
@@ -157,6 +195,8 @@ export default function App() {
           <Route path="/rest-days" element={<RestDays />} />
           <Route path="/units" element={<Units />} />
           <Route path="/users" element={<Users />} />
+          <Route path="/roles" element={<Roles />} />
+          <Route path="/profile" element={<Profile />} />
           <Route path="/targets" element={<Targets />} />
           <Route path="/payments" element={<Payments />} />
           <Route path="/cash" element={<Cash />} />
