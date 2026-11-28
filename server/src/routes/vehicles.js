@@ -1,0 +1,100 @@
+const express = require('express');
+const { getDb } = require('../db/database');
+const { authenticate, requireRole } = require('../middleware/auth');
+const { audit } = require('../services/businessRules');
+
+const router = express.Router();
+router.use(authenticate);
+
+router.get('/', (req, res) => {
+  const db = getDb();
+  const { unitId, status, q } = req.query;
+  const where = [];
+  const args = [];
+  if (unitId) { where.push('v.unit_id = ?'); args.push(unitId); }
+  if (status) { where.push('v.status = ?'); args.push(status); }
+  if (q) {
+    where.push('(v.registration LIKE ? OR v.vehicle_identifier LIKE ? OR v.brand LIKE ? OR v.model LIKE ?)');
+    const like = `%${q}%`;
+    args.push(like, like, like, like);
+  }
+  const rows = db.prepare(
+    `SELECT v.*, u.name AS unit_name, d.last_name AS driver_last_name, d.first_name AS driver_first_name,
+            d.matricule AS driver_matricule
+     FROM vehicles v
+     LEFT JOIN units u ON u.id = v.unit_id
+     LEFT JOIN drivers d ON d.id = v.current_driver_id
+     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+     ORDER BY v.registration`
+  ).all(...args);
+  res.json(rows);
+});
+
+router.get('/:id', (req, res) => {
+  const db = getDb();
+  const v = db.prepare(
+    `SELECT v.*, u.name AS unit_name FROM vehicles v
+     LEFT JOIN units u ON u.id = v.unit_id WHERE v.id=?`
+  ).get(req.params.id);
+  if (!v) return res.status(404).json({ error: 'Véhicule introuvable' });
+  const history = db.prepare(
+    `SELECT va.*, d.last_name, d.first_name, d.matricule, u.full_name AS done_by_name
+     FROM vehicle_assignments va
+     JOIN drivers d ON d.id = va.driver_id
+     LEFT JOIN users u ON u.id = va.done_by
+     WHERE va.vehicle_id=? ORDER BY va.start_at DESC`
+  ).all(v.id);
+  const payments = db.prepare(
+    `SELECT p.*, d.last_name AS driver_last_name, d.first_name AS driver_first_name
+     FROM payments p JOIN drivers d ON d.id = p.driver_id
+     WHERE p.vehicle_id=? ORDER BY p.payment_date DESC, p.payment_time DESC LIMIT 200`
+  ).all(v.id);
+  res.json({ ...v, assignments: history, payments });
+});
+
+router.post('/', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
+  const { vehicleIdentifier, registration, brand, model, type, unitId, dailyTargetAmount, observations } = req.body || {};
+  if (!vehicleIdentifier || !registration || !brand || !model) {
+    return res.status(400).json({ error: 'Identifiant, immatriculation, marque et modèle obligatoires' });
+  }
+  if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
+    return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
+  }
+  const db = getDb();
+  try {
+    const info = db.prepare(
+      `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
+       VALUES (?,?,?,?,?,?,?,?)`
+    ).run(vehicleIdentifier, registration, brand, model, type || 'camion',
+      unitId || null, dailyTargetAmount || 0, observations || null);
+    audit(req.user, 'creation_vehicule', 'vehicle', info.lastInsertRowid, { registration });
+    res.status(201).json({ id: info.lastInsertRowid });
+  } catch (e) {
+    res.status(409).json({ error: 'Véhicule déjà existant (identifiant ou immatriculation déjà utilisé)' });
+  }
+});
+
+router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
+  const db = getDb();
+  const v = db.prepare('SELECT * FROM vehicles WHERE id=?').get(req.params.id);
+  if (!v) return res.status(404).json({ error: 'Véhicule introuvable' });
+  const { brand, model, type, unitId, status, dailyTargetAmount, observations } = req.body || {};
+  if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
+    return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
+  }
+  db.prepare(
+    `UPDATE vehicles SET brand=?, model=?, type=?, unit_id=?, status=?, daily_target_amount=?, observations=?, updated_at=datetime('now')
+     WHERE id=?`
+  ).run(
+    brand || v.brand, model || v.model, type || v.type,
+    unitId !== undefined ? unitId : v.unit_id,
+    status || v.status,
+    dailyTargetAmount !== undefined ? dailyTargetAmount : v.daily_target_amount,
+    observations !== undefined ? observations : v.observations,
+    req.params.id
+  );
+  audit(req.user, 'modification_vehicule', 'vehicle', v.id, { status, unitId });
+  res.json({ ok: true });
+});
+
+module.exports = router;

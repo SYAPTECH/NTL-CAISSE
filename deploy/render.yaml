@@ -1,0 +1,34 @@
+# ============================================================
+# NTL CAISSE — Configuration Render
+# ============================================================
+# Déploiement sur Render (plan gratuit). Un seul service web :
+# Express sert l'API (/api/*) et le frontend statique (client/dist).
+#
+# AVANT de déployer : remplacer JWT_SECRET par une valeur forte
+# (openssl rand -hex 32) — une valeur a déjà été pré-remplie.
+# ============================================================
+services:
+  - type: web
+    name: ntl-caisse
+    # Docker utilisé (Dockerfile situé dans deploy/)
+    runtime: docker
+    dockerfilePath: deploy/Dockerfile
+    plan: free
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: DB_FILE
+        value: /app/data/ntl-caisse.db
+      - key: UPLOAD_DIR
+        value: /app/data/uploads
+      - key: JWT_SECRET
+        value: "82740cee28e1f72c9175fb54a517c3598c67928ed0b7453e3da02e607d691c38"
+      - key: JWT_EXPIRES_IN
+        value: 1h
+      - key: REFRESH_EXPIRES_IN
+        value: 7d
+    # Détection automatique de la health check
+    healthCheckPath: /api/health
+    autoDeploy: true

@@ -1,0 +1,46 @@
+# ============================================================
+# NTL CAISSE — Service systemd (processus Node)
+# ============================================================
+# Installer :
+#   sudo cp deploy/ntl-caisse.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable ntl-caisse
+#   sudo systemctl start ntl-caisse
+#
+# Variables d'environnement : charger .env.production via EnvironmentFile.
+# ============================================================
+
+[Unit]
+Description=NTL CAISSE — API serveur (SYAPTECH)
+Documentation=file:/var/www/ntl-caisse/docs
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/ntl-caisse
+EnvironmentFile=-/var/www/ntl-caisse/.env.production
+ExecStart=/usr/bin/node /var/www/ntl-caisse/server/src/index.js
+
+# Redémarrage automatique en cas de défaillance
+Restart=always
+RestartSec=5
+
+# Limites de ressources (sécurité)
+LimitNOFILE=65536
+
+# Sécurité systemd (restriction)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/www/ntl-caisse/data /var/www/ntl-caisse/logs
+
+# Journalisation
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ntl-caisse
+
+[Install]
+WantedBy=multi-user.target

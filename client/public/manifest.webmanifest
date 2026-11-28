@@ -1,0 +1,12 @@
+{
+  "name": "NTL CAISSE",
+  "short_name": "NTL Caisse",
+  "description": "Application professionnelle de gestion financière — Ndaw Transport Logistique",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f2e4c",
+  "theme_color": "#0f2e4c",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

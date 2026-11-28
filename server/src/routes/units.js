@@ -1,0 +1,44 @@
+const express = require('express');
+const { getDb } = require('../db/database');
+const { authenticate, requireRole } = require('../middleware/auth');
+const { audit } = require('../services/businessRules');
+
+const router = express.Router();
+router.use(authenticate);
+
+router.get('/', (req, res) => {
+  const db = getDb();
+  const rows = db.prepare(
+    `SELECT u.*, (SELECT COUNT(*) FROM drivers d WHERE d.unit_id=u.id) AS driver_count,
+            (SELECT COUNT(*) FROM vehicles v WHERE v.unit_id=u.id) AS vehicle_count
+     FROM units u ORDER BY u.id`
+  ).all();
+  res.json(rows);
+});
+
+router.post('/', requireRole('administrateur'), (req, res) => {
+  const { code, name, description } = req.body || {};
+  if (!code || !name) return res.status(400).json({ error: 'Code et nom obligatoires' });
+  const db = getDb();
+  try {
+    const info = db.prepare('INSERT INTO units (code, name, description) VALUES (?,?,?)')
+      .run(code, name, description || null);
+    audit(req.user, 'creation_unite', 'unit', info.lastInsertRowid, { code, name });
+    res.status(201).json({ id: info.lastInsertRowid });
+  } catch (e) {
+    res.status(409).json({ error: 'Unité déjà existante' });
+  }
+});
+
+router.put('/:id', requireRole('administrateur'), (req, res) => {
+  const { code, name, description } = req.body || {};
+  const db = getDb();
+  const unit = db.prepare('SELECT id FROM units WHERE id=?').get(req.params.id);
+  if (!unit) return res.status(404).json({ error: 'Unité introuvable' });
+  db.prepare('UPDATE units SET code=?, name=?, description=? WHERE id=?')
+    .run(code || unit.code, name || unit.name, description, req.params.id);
+  audit(req.user, 'modification_unite', 'unit', unit.id, { code, name });
+  res.json({ ok: true });
+});
+
+module.exports = router;

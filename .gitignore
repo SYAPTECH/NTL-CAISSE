@@ -1,0 +1,29 @@
+# Dépendances
+node_modules
+client/node_modules
+
+# Builds
+client/dist
+dist
+
+# Environnement / secrets
+.env
+.env.production
+
+# Données (base, uploads, backups)
+data
+logs
+*.log
+
+# Bases SQLite
+*.db
+*.db-shm
+*.db-wal
+
+# Archives
+*.tar.gz
+*.zip
+
+# Système
+.DS_Store
+Thumbs.db

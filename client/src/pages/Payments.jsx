@@ -1,0 +1,257 @@
+import React, { useState } from 'react';
+import { api, apiDownload, fmtMoney, fmtDateTime } from '../api.js';
+import { enqueueOfflinePayment, syncOfflineQueue, getQueueCount, startAutoSync } from '../offline.js';
+import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
+import { useAuth } from '../App.jsx';
+
+const emptyForm = {
+  driverId: '', vehicleId: '', paymentDate: new Date().toISOString().slice(0, 10),
+  amount: '', method: 'especes', reference: '', note: '', isOffline: false,
+};
+
+export default function Payments() {
+  const { user } = useAuth();
+  const isCashier = user.role_code === 'caissier';
+  const isFinance = user.role_code === 'financier' || user.role_code === 'direction' || user.role_code === 'administrateur';
+  const [filters, setFilters] = useState({ date: new Date().toISOString().slice(0, 10), status: '', unitId: '' });
+  const [stats, setStats] = useState(null);
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [form, setForm] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [msg, setMsg] = useState('');
+  const [reject, setReject] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [drivers, setDrivers] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
+  const [units, setUnits] = useState([]);
+
+  React.useEffect(() => {
+    Promise.all([api('GET', '/drivers'), api('GET', '/vehicles'), api('GET', '/units')])
+      .then(([d, v, u]) => { setDrivers(d); setVehicles(v); setUnits(u); }).catch(() => {});
+  }, []);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [s, list] = await Promise.all([
+        api('GET', `/payments/stats?date=${filters.date}`),
+        api('GET', `/payments?date=${filters.date}&status=${filters.status}&unitId=${filters.unitId}`),
+      ]);
+      setStats(s); setRows(list);
+    } catch (e) { setMsg(e.message); }
+    setLoading(false);
+  };
+  React.useEffect(() => { load(); }, [filters.date, filters.status, filters.unitId]);
+
+  const save = async () => {
+    const body = {
+      driverId: Number(form.driverId),
+      vehicleId: form.vehicleId ? Number(form.vehicleId) : null,
+      paymentDate: form.paymentDate,
+      amount: Number(form.amount),
+      paymentMethod: form.method,
+      transactionRef: form.reference,
+      note: form.note,
+    };
+    try {
+      if (form.isOffline) {
+        const ref = enqueueOfflinePayment({
+          ...body,
+          payment_date: body.paymentDate,
+          payment_time: new Date().toTimeString().slice(0, 8),
+          driver_id: body.driverId,
+          vehicle_id: body.vehicleId,
+          unit_id: null,
+          amount: body.amount,
+          payment_method: body.paymentMethod,
+        });
+        setMsg("Versement saisi hors ligne (ref " + ref + ") — synchronisation au retour d'Internet");
+        setForm(null);
+      } else {
+        await api('POST', '/payments', body);
+        setMsg('Versement enregistre — 1ere validation necessaire');
+        setForm(null);
+      }
+      load();
+    } catch (e) { setMsg(e.message); }
+  };
+
+  // Synchronisation automatique au retour d'Internet + indicateur de file.
+  React.useEffect(() => {
+    return startAutoSync((r) => {
+      if (r.synced > 0) {
+        setMsg('Synchronisation réussie : ' + r.synced + ' operation(s) hors ligne envoyee(s)');
+        load();
+      }
+    });
+  }, []);
+  const pendingCount = getQueueCount();
+
+  const validate = async (p, step) => {
+    try {
+      await api('POST', `/payments/${p.id}/${step === 'caissier' ? 'first-validation' : 'final-validation'}`, {});
+      setMsg(step === 'caissier' ? '1ère validation enregistrée — en attente de la validation financière' : 'Versement validé définitivement');
+      setDetail(null); load();
+    } catch (e) { setMsg(e.message); }
+  };
+
+  const doReject = async () => {
+    if (!rejectReason.trim()) { setMsg('Le motif de rejet est obligatoire'); return; }
+    try {
+      await api('POST', `/payments/${reject.id}/reject`, { reason: rejectReason });
+      setMsg('Versement rejeté — motif conservé'); setReject(null); setRejectReason(''); setDetail(null); load();
+    } catch (e) { setMsg(e.message); }
+  };
+
+  const correct = async (p) => {
+    const amount = prompt('Nouveau montant (FCFA) :', p.amount);
+    if (!amount || Number(amount) <= 0) return;
+    const note = prompt('Commentaire de correction (facultatif) :', '') || '';
+    try {
+      await api('PUT', `/payments/${p.id}/correct`, { amount: Number(amount), note });
+      setMsg('Correction enregistrée — le versement repassera en double validation'); setDetail(null); load();
+    } catch (e) { setMsg(e.message); }
+  };
+
+  const download = async (type) => {
+    await apiDownload('GET', `/payments/${detail.id}/receipt?format=${type}`, `receipt-${detail.receipt_number}.${type}`);
+  };
+
+  return (
+    <div>
+      {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
+      <Card title="Versements des recettes" actions={
+        <div className="flex">
+          {pendingCount > 0 && (
+            <button className="btn secondary sm" onClick={() => syncOfflineQueue().then((r) => { if (r.synced) { setMsg('Synchronisation : ' + r.synced + ' envoyee(s)'); load(); } })}>
+              ↻ Synchroniser hors ligne ({pendingCount})
+            </button>
+          )}
+          <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Enregistrer</button>
+        </div>
+      }>
+        <div className="toolbar">
+          <input type="date" value={filters.date} onChange={(e) => setFilters({ ...filters, date: e.target.value })} />
+          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+            <option value="">Tous les statuts</option>
+            <option value="enregistre">Enregistrés</option>
+            <option value="valide_caissier">1ère validation</option>
+            <option value="en_attente_validation">En attente validation</option>
+            <option value="valide">Validés</option>
+            <option value="rejete">Rejetés</option>
+          </select>
+          <select value={filters.unitId} onChange={(e) => setFilters({ ...filters, unitId: e.target.value })}>
+            <option value="">Toutes les unités</option>
+            {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+        </div>
+
+        {stats && (
+          <div className="grid cols-4 mt mb">
+            <div className="kpi"><div className="label">Enregistrés</div><div className="value">{fmtMoney(stats.enregistre)}</div></div>
+            <div className="kpi amber"><div className="label">En attente validation</div><div className="value">{fmtMoney(stats.en_attente)}</div></div>
+            <div className="kpi green"><div className="label">Validés</div><div className="value">{fmtMoney(stats.valide)}</div></div>
+            <div className="kpi red"><div className="label">Rejetés</div><div className="value">{fmtMoney(stats.rejete)}</div></div>
+          </div>
+        )}
+
+        {loading ? <div className="empty">Chargement…</div> : (
+          <Table
+            rows={rows}
+            columns={[
+              { key: 'receipt_number', label: 'Reçu' },
+              { key: 'entity', label: 'Chauffeur / Véhicule', render: (p) => `${p.driver_matricule} ${p.driver_last_name} ${p.driver_first_name}${p.vehicle_registration ? ' · ' + p.vehicle_registration : ''}` },
+              { key: 'payment_date', label: 'Date', render: (p) => fmtDateTime(p.payment_date) },
+              { key: 'amount', label: 'Montant', render: (p) => fmtMoney(p.amount) },
+              { key: 'method', label: 'Méthode', render: (p) => <Badge status="blue">{(p.payment_method || '').replace('_', ' ')}</Badge> },
+              { key: 'status', label: 'Statut', render: (p) => <Badge status={p.status} /> },
+              { key: 'actions', label: '', render: (p) => (
+                <div className="flex">
+                  <button className="btn secondary sm" onClick={() => setDetail(p)}>Détail</button>
+                  {isCashier && p.status === 'enregistre' && <button className="btn success sm" onClick={() => validate(p, 'caissier')}>Valider caisse</button>}
+                  {isFinance && p.status === 'en_attente_validation' && <button className="btn success sm" onClick={() => validate(p, 'finance')}>Valider définitif</button>}
+                  {isFinance && (p.status === 'enregistre' || p.status === 'valide_caissier') && <button className="btn danger sm" onClick={() => setReject(p)}>Rejeter</button>}
+                  {isCashier && p.status === 'rejete' && <button className="btn secondary sm" onClick={() => correct(p)}>Corriger</button>}
+                </div>
+              ) },
+            ]}
+          />
+        )}
+      </Card>
+
+      {form && (
+        <Modal title="Enregistrer un versement" onClose={() => setForm(null)}
+          footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Enregistrer</button></>}>
+          <p className="muted">Avant validation financière, le versement n'est pas comptabilisé définitivement. La double validation est obligatoire.</p>
+          <Field label="Chauffeur">
+            <select value={form.driverId} onChange={(e) => setForm({ ...form, driverId: e.target.value })}>
+              <option value="">—</option>
+              {drivers.map((d) => <option key={d.id} value={d.id}>{d.matricule} — {d.last_name} {d.first_name} ({d.unit_name})</option>)}
+            </select>
+          </Field>
+          <Field label="Véhicule (facultatif)">
+            <select value={form.vehicleId} onChange={(e) => setForm({ ...form, vehicleId: e.target.value })}>
+              <option value="">—</option>
+              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.registration} — {v.brand} {v.model}</option>)}
+            </select>
+          </Field>
+          <div className="row">
+            <Field label="Date"><input type="date" value={form.paymentDate} onChange={(e) => setForm({ ...form, paymentDate: e.target.value })} /></Field>
+            <Field label="Montant (FCFA)"><input type="number" min="1" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
+          </div>
+          <div className="row">
+            <Field label="Méthode de paiement">
+              <select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
+                <option value="especes">Espèces</option>
+                <option value="wave">Wave</option>
+                <option value="orange_money">Orange Money</option>
+                <option value="autre_mobile_money">Autre Mobile Money</option>
+              </select>
+            </Field>
+            <Field label="Référence (facultatif)"><input value={form.reference || ''} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
+          </div>
+          <Field label="Commentaire"><input value={form.note || ''} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
+          <label className="checkbox"><input type="checkbox" checked={form.isOffline} onChange={(e) => setForm({ ...form, isOffline: e.target.checked })} /> Capturé hors ligne (synchronisation ultérieure)</label>
+        </Modal>
+      )}
+
+      {detail && (
+        <Modal title={`Versement ${detail.receipt_number}`} onClose={() => setDetail(null)}
+          footer={
+            <div className="flex">
+              <button className="btn secondary" onClick={() => download('pdf')}>Reçu PDF</button>
+              <button className="btn secondary" onClick={() => download('xlsx')}>Reçu Excel</button>
+            </div>
+          }>
+          <div className="detail-grid">
+            <div><b>Date :</b> {fmtDateTime(detail.payment_date)}</div>
+            <div><b>Chauffeur :</b> {detail.driver_matricule} {detail.driver_last_name} {detail.driver_first_name}</div>
+            <div><b>Véhicule :</b> {detail.vehicle_registration || '—'}</div>
+            <div><b>Montant :</b> {fmtMoney(detail.amount)}</div>
+            <div><b>Méthode :</b> {(detail.payment_method || '').replace('_', ' ')}</div>
+            <div><b>Référence :</b> {detail.transaction_ref || '—'}</div>
+            <div><b>Statut :</b> <Badge status={detail.status} /></div>
+            <div><b>Note :</b> {detail.note || '—'}</div>
+            {detail.reject_reason && <div><b>Motif de rejet :</b> {detail.reject_reason}</div>}
+            <div><b>Enregistré par :</b> {detail.cashier_name}</div>
+          </div>
+          <h4 className="mt">Traçabilité</h4>
+          <Table rows={detail.validations || []} columns={[
+            { key: 'step', label: 'Étape' },
+            { key: 'by', label: 'Par' },
+            { key: 'at', label: 'Le', render: (v) => fmtDateTime(v.validated_at) },
+            { key: 'note', label: 'Commentaire' },
+          ]} />
+        </Modal>
+      )}
+
+      {reject && (
+        <Modal title={`Rejet du versement ${reject.receipt_number}`} onClose={() => { setReject(null); setRejectReason(''); }}
+          footer={<><button className="btn secondary" onClick={() => { setReject(null); setRejectReason(''); }}>Annuler</button><button className="btn danger" onClick={doReject}>Rejeter</button></>}>
+          <Field label="Motif de rejet (obligatoire)"><textarea rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} autoFocus /></Field>
+        </Modal>
+      )}
+    </div>
+  );
+}

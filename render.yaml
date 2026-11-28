@@ -1,0 +1,26 @@
+# ============================================================
+# NTL CAISSE — Configuration Render
+# À la RACINE du dépôt (Render la détecte automatiquement).
+# ============================================================
+services:
+  - type: web
+    name: ntl-caisse
+    runtime: docker
+    plan: free
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: DB_FILE
+        value: /app/data/ntl-caisse.db
+      - key: UPLOAD_DIR
+        value: /app/data/uploads
+      - key: JWT_SECRET
+        value: "82740cee28e1f72c9175fb54a517c3598c67928ed0b7453e3da02e607d691c38"
+      - key: JWT_EXPIRES_IN
+        value: 1h
+      - key: REFRESH_EXPIRES_IN
+        value: 7d
+    healthCheckPath: /api/health
+    autoDeploy: true

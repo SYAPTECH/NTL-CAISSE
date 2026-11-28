@@ -1,0 +1,121 @@
+import React, { useState } from 'react';
+import { api, fmtDate } from '../api.js';
+import { Card, Modal, Field, Table, Badge, useAsync } from '../components/ui.jsx';
+
+const emptyForm = { matricule: '', lastName: '', firstName: '', phone: '', unitId: '', vehicleId: '', entryDate: new Date().toISOString().slice(0, 10), dailyTargetAmount: '', observations: '' };
+
+export default function Drivers() {
+  const [units, setUnits] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
+  const list = useAsync(() => api('GET', '/drivers'), []);
+  const [filterUnit, setFilterUnit] = useState('');
+  const [q, setQ] = useState('');
+  const [form, setForm] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [msg, setMsg] = useState('');
+
+  React.useEffect(() => {
+    Promise.all([api('GET', '/units'), api('GET', '/vehicles')]).then(([u, v]) => { setUnits(u); setVehicles(v); }).catch(() => {});
+  }, []);
+
+  const filtered = (list.data || []).filter((d) =>
+    (!filterUnit || d.unit_id === Number(filterUnit)) &&
+    (!q || [d.matricule, d.last_name, d.first_name, d.phone].join(' ').toLowerCase().includes(q.toLowerCase())));
+
+  const save = async () => {
+    try {
+      const body = { ...form, unitId: form.unitId || null, vehicleId: form.vehicleId || null, dailyTargetAmount: Number(form.dailyTargetAmount) || 0 };
+      if (form.id) await api('PUT', `/drivers/${form.id}`, body);
+      else await api('POST', '/drivers', body);
+      setMsg('Chauffeur enregistré'); setForm(null); list.reload();
+    } catch (e) { setMsg(e.message); }
+  };
+
+  const toggleStatus = async (d) => {
+    const action = d.status === 'actif' ? 'desactiver' : 'reactiver';
+    await api('POST', `/drivers/${d.id}/${action}`);
+    list.reload();
+  };
+
+  return (
+    <div>
+      {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
+      <Card title="Chauffeurs" actions={<button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Ajouter</button>}>
+        <div className="toolbar">
+          <select value={filterUnit} onChange={(e) => setFilterUnit(e.target.value)} style={{ maxWidth: 220 }}>
+            <option value="">Toutes les unités</option>
+            {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+          <input placeholder="Recherche (matricule, nom, téléphone)" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} />
+        </div>
+        <Table
+          rows={filtered}
+          columns={[
+            { key: 'matricule', label: 'Matricule' },
+            { key: 'name', label: 'Nom', render: (d) => `${d.last_name} ${d.first_name}` },
+            { key: 'phone', label: 'Téléphone' },
+            { key: 'unit_name', label: 'Unité' },
+            { key: 'vehicle', label: 'Véhicule', render: (d) => d.vehicle_registration || '—' },
+            { key: 'entry_date', label: 'Entrée', render: (d) => fmtDate(d.entry_date) },
+            { key: 'status', label: 'Statut', render: (d) => <Badge status={d.status === 'actif' ? 'actif' : 'inactif_'} /> },
+            { key: 'actions', label: '', render: (d) => (
+              <div className="flex">
+                <button className="btn secondary sm" onClick={() => setDetail(d)}>Historique</button>
+                <button className="btn secondary sm" onClick={() => setForm({ ...d, unitId: d.unit_id || '', vehicleId: d.vehicle_id || '', dailyTargetAmount: d.daily_target_amount || '' })}>Modifier</button>
+                <button className="btn secondary sm" onClick={() => toggleStatus(d)}>{d.status === 'actif' ? 'Désactiver' : 'Réactiver'}</button>
+              </div>
+            ) },
+          ]}
+        />
+      </Card>
+
+      {form && (
+        <Modal title={form.id ? 'Modifier le chauffeur' : 'Ajouter un chauffeur'} onClose={() => setForm(null)}
+          footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Enregistrer</button></>}>
+          <Field label="Matricule"><input value={form.matricule} onChange={(e) => setForm({ ...form, matricule: e.target.value })} /></Field>
+          <div className="row">
+            <Field label="Nom"><input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></Field>
+            <Field label="Prénom"><input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} /></Field>
+          </div>
+          <div className="row">
+            <Field label="Téléphone"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+            <Field label="Unité">
+              <select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })}>
+                <option value="">—</option>
+                {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div className="row">
+            <Field label="Véhicule"><select value={form.vehicleId} onChange={(e) => setForm({ ...form, vehicleId: e.target.value })}>
+              <option value="">—</option>
+              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.registration} — {v.brand} {v.model}</option>)}
+            </select></Field>
+            <Field label="Recette journalière (FCFA)"><input type="number" value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
+          </div>
+          <Field label="Date d'entrée"><input type="date" value={form.entryDate} onChange={(e) => setForm({ ...form, entryDate: e.target.value })} /></Field>
+          <Field label="Observations"><textarea rows={2} value={form.observations || ''} onChange={(e) => setForm({ ...form, observations: e.target.value })} /></Field>
+        </Modal>
+      )}
+
+      {detail && (
+        <Modal title={`Fiche ${detail.matricule} — ${detail.last_name} ${detail.first_name}`} onClose={() => setDetail(null)}>
+          <h4 style={{ marginBottom: 8 }}>Affectations (historique complet)</h4>
+          <Table rows={detail.assignments || []} columns={[
+            { key: 'vehicle', label: 'Véhicule', render: (a) => a.registration },
+            { key: 'period', label: 'Période', render: (a) => `${a.start_at} → ${a.end_at || 'en cours'}` },
+            { key: 'note', label: 'Motif' },
+            { key: 'done_by_name', label: 'Par' },
+          ]} />
+          <h4 className="mt">Versements (historique)</h4>
+          <Table rows={(detail.payments || []).slice(0, 50)} columns={[
+            { key: 'receipt_number', label: 'Reçu' },
+            { key: 'date', label: 'Date', render: (p) => p.payment_date },
+            { key: 'amount', label: 'Montant' },
+            { key: 'status', label: 'Statut', render: (p) => <Badge status={p.status} /> },
+          ]} />
+        </Modal>
+      )}
+    </div>
+  );
+}

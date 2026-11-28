@@ -1,0 +1,13 @@
+# Ne pas copier dans le contexte de build Docker (gain de temps + sécurité)
+node_modules
+client/node_modules
+client/dist
+dist
+.env
+.env.production
+data
+logs
+.git
+*.log
+*.tar.gz
+.DS_Store
