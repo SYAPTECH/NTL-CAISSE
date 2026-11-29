@@ -10,6 +10,11 @@ const { audit, generateDailyCollections } = require('./services/businessRules');
 const { runSupervisionJob, createAlert } = require('./services/alerts');
 const { blockReadOnly } = require('./middleware/auth');
 
+// Horodatage d'allumage du processus (fixé une fois au chargement du module).
+// Exposé via /api/health pour permettre le calcul du temps de disponibilité
+// (uptime) du serveur. Additif : aucun champ existant n'est modifié.
+const SERVICE_STARTED_AT = new Date().toISOString();
+
 // Applique le blocage des mutations pour les profils en lecture seule (PDG).
 // Les routers disposent déjà de `router.use(authenticate)` ; on ajoute
 // `blockReadOnly` juste après, dans l'ordre d'exécution des middlewares.
@@ -49,8 +54,14 @@ function createApp() {
   app.use('/api/backups', securedRouter('./routes/backups'));
   app.use('/api/documents', securedRouter('./routes/documents'));
 
-  // Health
-  app.get('/api/health', (req, res) => res.json({ ok: true, app: config.appName, developer: config.developer }));
+  // Health — champs additifs `startedAt` et `uptime` pour le suivi de disponibilité.
+  app.get('/api/health', (req, res) => res.json({
+    ok: true,
+    app: config.appName,
+    developer: config.developer,
+    startedAt: SERVICE_STARTED_AT,
+    uptimeSeconds: Math.floor(process.uptime()),
+  }));
 
   // Frontend statique (build de production du client React)
   if (fs.existsSync(config.clientDist)) {
