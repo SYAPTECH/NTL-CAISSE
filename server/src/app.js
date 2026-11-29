@@ -53,6 +53,8 @@ function createApp() {
   app.use('/api/audit', securedRouter('./routes/audit'));
   app.use('/api/backups', securedRouter('./routes/backups'));
   app.use('/api/documents', securedRouter('./routes/documents'));
+  // Gestion centralisée des identifiants, remplacements et montants de versement.
+  app.use('/api/admin', securedRouter('./routes/admin'));
 
   // Health — champs additifs `startedAt` et `uptime` pour le suivi de disponibilité.
   app.get('/api/health', (req, res) => res.json({

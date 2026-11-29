@@ -1,9 +1,9 @@
 const express = require('express');
 const { getDb } = require('../db/database');
-const { genererMatricule } = require('../services/identifiants');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { scopeClause, inScope } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
+const { attribuerIdentifiant, libererIdentifiantParEntite } = require('../services/identifiants');
 
 const router = express.Router();
 router.use(authenticate);
@@ -71,11 +71,6 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   if (!lastName || !firstName || !entryDate) {
     return res.status(400).json({ error: 'Nom, prénom et date d\'entrée obligatoires' });
   }
-  // Attribution automatique d'un matricule unique si l'utilisateur ne fournit pas de matricule.
-  const db = getDb();
-  const matriculeFinal = matricule && String(matricule).trim()
-    ? matricule
-    : genererMatricule(db);
   // Un responsable d'unité ne peut créer que pour sa propre unité.
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
@@ -84,23 +79,31 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   const unitIdFinal = req.user.role_code === 'responsable_unite'
     ? req.user.unit_id
     : (unitId || null);
+  const db = getDb();
   try {
+    // Attribution automatique d'un matricule CH unique via le pool centralisé
+    // si l'utilisateur ne fournit pas de matricule.
     const info = db.prepare(
       `INSERT INTO drivers (matricule, last_name, first_name, phone, unit_id, vehicle_id, entry_date, daily_target_amount, observations)
-       VALUES (?,?,?,?,?,?,?,?,?)`
-    ).run(matriculeFinal, lastName, firstName, phone || null, unitIdFinal, vehicleId || null,
+       VALUES ('(auto)',?,?,?,?,?,?,?,?)`
+    ).run(lastName, firstName, phone || null, unitIdFinal, vehicleId || null,
       entryDate, dailyTargetAmount || 0, observations || null);
+    const driverId = info.lastInsertRowid;
+    const matriculeFinal = matricule && String(matricule).trim()
+      ? matricule
+      : attribuerIdentifiant(db, 'driver', driverId, `${lastName} ${firstName}`);
+    db.prepare('UPDATE drivers SET matricule=? WHERE id=?').run(matriculeFinal, driverId);
     // Si un véhicule est attribué, création de l'affectation historique.
     if (vehicleId) {
       db.prepare(
         `INSERT INTO vehicle_assignments (vehicle_id, driver_id, start_at, done_by, note)
          VALUES (?,?,datetime('now'),?,?)`
-      ).run(vehicleId, info.lastInsertRowid, req.user.id, 'Affectation initiale');
+      ).run(vehicleId, driverId, req.user.id, 'Affectation initiale');
       db.prepare(`UPDATE vehicles SET current_driver_id=?, updated_at=datetime('now') WHERE id=?`)
-        .run(info.lastInsertRowid, vehicleId);
+        .run(driverId, vehicleId);
     }
-    audit(req.user, 'creation_chauffeur', 'driver', info.lastInsertRowid, { matricule });
-    res.status(201).json({ id: info.lastInsertRowid });
+    audit(req.user, 'creation_chauffeur', 'driver', driverId, { matricule: matriculeFinal });
+    res.status(201).json({ id: driverId, matricule: matriculeFinal });
   } catch (e) {
     res.status(409).json({ error: 'Matricule déjà utilisé' });
   }
@@ -136,6 +139,61 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
   res.json({ ok: true });
 });
 
+// ---- REMPLACEMENT d'un chauffeur ----
+// Définie avant POST /:id/:action pour éviter que `remplacement` soit capturé
+// par le paramètre `:action`.
+// Désactive un chauffeur (démission/licenciement/départ) et réattribue son
+// matricule à un remplaçant. Historique (versements) conservé.
+router.post('/:id/remplacement', requireRole('administrateur', 'direction'), (req, res) => {
+  const db = getDb();
+  const { motif, newDriverId, reuseMatricule, newMatricule } = req.body || {};
+  if (!motif || !String(motif).trim()) {
+    return res.status(400).json({ error: 'Le motif du remplacement est obligatoire.' });
+  }
+  const oldD = db.prepare('SELECT * FROM drivers WHERE id=? AND deleted_at IS NULL').get(req.params.id);
+  if (!oldD) return res.status(404).json({ error: 'Chauffeur à remplacer introuvable.' });
+
+  if (!reuseMatricule) {
+    if (!newDriverId) return res.status(400).json({ error: 'Un chauffeur remplaçant doit être créé en premier.' });
+    if (!newMatricule) return res.status(400).json({ error: 'Veuillez fournir un nouveau matricule pour le remplaçant.' });
+  }
+
+  try {
+    const tx = db.transaction(() => {
+      const oldMatricule = oldD.matricule;
+      // 1. Désactiver l'ancien chauffeur (historique conservé).
+      db.prepare(`UPDATE drivers SET deleted_at=datetime('now'), status='demissionne', updated_at=datetime('now') WHERE id=?`).run(oldD.id);
+      db.prepare(`UPDATE vehicles SET current_driver_id=NULL, updated_at=datetime('now') WHERE current_driver_id=?`).run(oldD.id);
+      // 1b. Changer le matricule de l'ancien chauffeur vers une valeur historique
+      // (libère la valeur UNIQUE pour réutilisation par le remplaçant).
+      db.prepare(`UPDATE drivers SET matricule=? WHERE id=?`).run(`${oldMatricule} (historique)`, oldD.id);
+      // 2. Libérer l'ancien matricule dans le pool.
+      libererIdentifiantParEntite(db, 'driver', oldD.id, req.user.username);
+      // 3. Attribuer le matricule au remplaçant.
+      const finalMatricule = reuseMatricule ? oldMatricule : newMatricule;
+      attribuerIdentifiant(db, 'driver', newDriverId, `Chauffeur remplaçant ${finalMatricule}`, finalMatricule);
+      db.prepare('UPDATE drivers SET matricule=? WHERE id=?').run(finalMatricule, newDriverId);
+      // 4. Enregistrer le remplacement.
+      const repInfo = db.prepare(
+        `INSERT INTO replacement_records (type, old_entity_id, old_label, old_identifier, new_entity_id, new_label, new_identifier, reuse_identifier, motif, done_by)
+         VALUES ('driver', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(oldD.id, `${oldD.last_name} ${oldD.first_name}`, oldMatricule, newDriverId, finalMatricule, finalMatricule, reuseMatricule ? 1 : 0, motif, req.user.username);
+      audit(req.user, 'remplacement_chauffeur', 'driver', oldD.id, {
+        old_matricule: oldMatricule,
+        new_driver_id: newDriverId,
+        new_matricule: finalMatricule,
+        reuse: !!reuseMatricule,
+        motif,
+      });
+      return { record_id: repInfo.lastInsertRowid, old_matricule: oldMatricule, new_matricule: finalMatricule };
+    });
+    const result = tx();
+    res.status(200).json({ ok: true, ...result });
+  } catch (e) {
+    res.status(409).json({ error: 'Remplacement impossible : ' + e.message });
+  }
+});
+
 // Désactivation / réactivation
 router.post('/:id/:action', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
   const db = getDb();
@@ -162,8 +220,10 @@ router.delete('/:id', requireRole('administrateur', 'direction', 'responsable_un
   db.prepare(`UPDATE drivers SET deleted_at=datetime('now'), status='demissionne', updated_at=datetime('now') WHERE id=?`).run(d.id);
   // Détacher le véhicule courant (historique d'affectation conservé).
   db.prepare(`UPDATE vehicles SET current_driver_id=NULL, updated_at=datetime('now') WHERE current_driver_id=?`).run(d.id);
-  audit(req.user, 'suppression_chauffeur', 'driver', d.id, { matricule: d.matricule });
-  res.json({ ok: true, status: 'supprime' });
+  // Libérer le matricule dans le pool (peut être réutilisé par un remplaçant).
+  const oldMatricule = libererIdentifiantParEntite(db, 'driver', d.id, req.user.username);
+  audit(req.user, 'suppression_chauffeur', 'driver', d.id, { matricule: d.matricule, matricule_libere: oldMatricule });
+  res.json({ ok: true, status: 'supprime', matricule_libere: oldMatricule });
 });
 
 module.exports = router;

@@ -21,6 +21,9 @@ const PAGES = [
   { path: '/cash', name: 'cash', token: 'caissier1' },
   { path: '/reports', name: 'reports', token: 'admin' },
   { path: '/alerts', name: 'alerts', token: 'admin' },
+  { path: '/admin/identifiants', name: 'identifiants', token: 'admin' },
+  { path: '/admin/remplacements', name: 'remplacements', token: 'admin' },
+  { path: '/admin/montants', name: 'montants', token: 'admin' },
 ];
 
 const ACCOUNTS = {

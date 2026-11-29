@@ -2,6 +2,7 @@ const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { audit } = require('../services/businessRules');
+const { attribuerIdentifiant, identifierDeEntite } = require('../services/identifiants');
 
 const router = express.Router();
 router.use(authenticate);
@@ -22,18 +23,26 @@ router.get('/', (req, res) => {
             (SELECT COUNT(*) FROM vehicles v WHERE v.unit_id=u.id) AS vehicle_count
      FROM units u ${scopeSql} ORDER BY CAST(u.code AS INTEGER), u.id`
   ).all(...args);
-  res.json(rows);
+  // Ajoute l'identifiant UN géré centralement.
+  const enriched = rows.map((u) => ({ ...u, identifier: identifierDeEntite(db, 'unit', u.id) || u.code }));
+  res.json(enriched);
 });
 
 router.post('/', requireRole('administrateur'), (req, res) => {
   const { code, name, chefUnitName } = req.body || {};
-  if (!code || !name) return res.status(400).json({ error: 'Code et nom obligatoires' });
+  if (!name) return res.status(400).json({ error: 'Le nom est obligatoire' });
   const db = getDb();
   try {
+    // Code UN auto (si non fourni) via le pool centralisé d'identifiants.
     const info = db.prepare('INSERT INTO units (code, name, chef_unit_name) VALUES (?,?,?)')
-      .run(code, name, chefUnitName || null);
-    audit(req.user, 'creation_unite', 'unit', info.lastInsertRowid, { code, name, chefUnitName });
-    res.status(201).json({ id: info.lastInsertRowid });
+      .run(code || '(auto)', name, chefUnitName || null);
+    const unitId = info.lastInsertRowid;
+    const identifier = code && String(code).trim()
+      ? String(code).trim()
+      : attribuerIdentifiant(db, 'unit', unitId, name);
+    db.prepare('UPDATE units SET code=? WHERE id=?').run(identifier, unitId);
+    audit(req.user, 'creation_unite', 'unit', unitId, { code: identifier, name, chefUnitName });
+    res.status(201).json({ id: unitId, identifier });
   } catch (e) {
     res.status(409).json({ error: 'Unité déjà existante' });
   }

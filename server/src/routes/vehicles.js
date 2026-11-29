@@ -1,9 +1,9 @@
 const express = require('express');
 const { getDb } = require('../db/database');
-const { genererIdentifiantVehicule } = require('../services/identifiants');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { scopeClause, inScope } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
+const { attribuerIdentifiant, libererIdentifiantParEntite, identifierDeEntite } = require('../services/identifiants');
 
 const router = express.Router();
 router.use(authenticate);
@@ -93,18 +93,20 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
     return res.status(400).json({ error: 'Type de véhicule invalide. Valeurs autorisées : ' + TYPES_AUTORISES.join(', ') });
   }
   const db = getDb();
-  // Attribution automatique d'un identifiant unique si l'utilisateur ne fournit pas d'identifiant.
-  const identifierFinal = vehicleIdentifier && String(vehicleIdentifier).trim()
-    ? vehicleIdentifier
-    : genererIdentifiantVehicule(db);
+  // Attribution automatique d'un identifiant unique via le pool centralisé
+  // si l'utilisateur ne fournit pas d'identifiant.
   try {
-    const info = db.prepare(
+    const vehInfo = db.prepare(
       `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
-       VALUES (?,?,?,?,?,?,?,?)`
-    ).run(identifierFinal, registration, brand, model, typeVal,
-      unitIdFinal, dailyTargetAmount || 0, observations || null);
-    audit(req.user, 'creation_vehicule', 'vehicle', info.lastInsertRowid, { registration });
-    res.status(201).json({ id: info.lastInsertRowid });
+       VALUES ('(auto)',?,?,?,?,?,?,?)`
+    ).run(registration, brand, model, typeVal, unitIdFinal, dailyTargetAmount || 0, observations || null);
+    const vehId = vehInfo.lastInsertRowid;
+    const identifierFinal = vehicleIdentifier && String(vehicleIdentifier).trim()
+      ? vehicleIdentifier
+      : attribuerIdentifiant(db, 'vehicle', vehId, `Véhicule ${registration}`);
+    db.prepare('UPDATE vehicles SET vehicle_identifier=? WHERE id=?').run(identifierFinal, vehId);
+    audit(req.user, 'creation_vehicule', 'vehicle', vehId, { registration, identifier: identifierFinal });
+    res.status(201).json({ id: vehId, vehicle_identifier: identifierFinal });
   } catch (e) {
     res.status(409).json({ error: 'Véhicule déjà existant (identifiant ou immatriculation déjà utilisé)' });
   }
@@ -156,8 +158,67 @@ router.delete('/:id', requireRole('administrateur', 'direction', 'responsable_un
   db.prepare(`UPDATE vehicles SET deleted_at=datetime('now'), status='hors_service', updated_at=datetime('now') WHERE id=?`).run(v.id);
   // Détacher les chauffeurs affectés (historique conservé).
   db.prepare(`UPDATE drivers SET vehicle_id=NULL, updated_at=datetime('now') WHERE vehicle_id=?`).run(v.id);
-  audit(req.user, 'suppression_vehicule', 'vehicle', v.id, { registration: v.registration });
-  res.json({ ok: true, status: 'supprime' });
+  // Libérer l'identifiant dans le pool (peut être réutilisé par un remplaçant).
+  const oldIdent = libererIdentifiantParEntite(db, 'vehicle', v.id, req.user.username);
+  audit(req.user, 'suppression_vehicule', 'vehicle', v.id, { registration: v.registration, identifier_libere: oldIdent });
+  res.json({ ok: true, status: 'supprime', identifier_libere: oldIdent });
+});
+
+// ---- REMPLACEMENT d'un véhicule ----
+// Retire un véhicule (accidenté/brûlé/vendu/hors service) et attribue son
+// numéro à un remplaçant. Historique (versements, affectations) conservé.
+router.post('/:id/remplacement', requireRole('administrateur', 'direction'), (req, res) => {
+  const db = getDb();
+  const { motif, newVehicleId, reuseIdentifier, newIdentifier } = req.body || {};
+  if (!motif || !String(motif).trim()) {
+    return res.status(400).json({ error: 'Le motif du remplacement est obligatoire.' });
+  }
+  const oldV = db.prepare('SELECT * FROM vehicles WHERE id=? AND deleted_at IS NULL').get(req.params.id);
+  if (!oldV) return res.status(404).json({ error: 'Véhicule à remplacer introuvable.' });
+
+  if (!reuseIdentifier) {
+    if (!newVehicleId) return res.status(400).json({ error: 'Un véhicule remplaçant doit être créé en premier.' });
+    if (!newIdentifier) return res.status(400).json({ error: 'Veuillez fournir un nouveau numéro pour le remplaçant.' });
+  }
+
+  try {
+    const tx = db.transaction(() => {
+      const oldIdentifier = oldV.vehicle_identifier;
+      // 1. Retirer l'ancien véhicule (soft-delete, historique conservé).
+      db.prepare(`UPDATE vehicles SET deleted_at=datetime('now'), status='hors_service', updated_at=datetime('now') WHERE id=?`).run(oldV.id);
+      db.prepare(`UPDATE drivers SET vehicle_id=NULL, updated_at=datetime('now') WHERE vehicle_id=?`).run(oldV.id);
+      // 1b. Changer l'identifiant de l'ancien véhicule vers une valeur historique
+      // (libère la valeur UNIQUE pour réutilisation par le remplaçant).
+      db.prepare(`UPDATE vehicles SET vehicle_identifier=? WHERE id=?`).run(`${oldIdentifier} (historique)`, oldV.id);
+      // 2. Libérer l'identifiant ancien dans le pool.
+      libererIdentifiantParEntite(db, 'vehicle', oldV.id, req.user.username);
+      // 3. Attribuer l'identifiant au remplaçant.
+      if (reuseIdentifier) {
+        attribuerIdentifiant(db, 'vehicle', newVehicleId, `Véhicule remplaçant ${oldIdentifier}`, oldIdentifier);
+        db.prepare('UPDATE vehicles SET vehicle_identifier=? WHERE id=?').run(oldIdentifier, newVehicleId);
+      } else {
+        attribuerIdentifiant(db, 'vehicle', newVehicleId, `Véhicule remplaçant ${newIdentifier}`, newIdentifier);
+        db.prepare('UPDATE vehicles SET vehicle_identifier=? WHERE id=?').run(newIdentifier, newVehicleId);
+      }
+      // 4. Enregistrer le remplacement.
+      const repInfo = db.prepare(
+        `INSERT INTO replacement_records (type, old_entity_id, old_label, old_identifier, new_entity_id, new_label, new_identifier, reuse_identifier, motif, done_by)
+         VALUES ('vehicle', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(oldV.id, oldV.registration, oldIdentifier, newVehicleId, newIdentifier || oldIdentifier, newIdentifier || oldIdentifier, reuseIdentifier ? 1 : 0, motif, req.user.username);
+      audit(req.user, 'remplacement_vehicule', 'vehicle', oldV.id, {
+        old_identifier: oldIdentifier,
+        new_vehicle_id: newVehicleId,
+        new_identifier: newIdentifier || oldIdentifier,
+        reuse: !!reuseIdentifier,
+        motif,
+      });
+      return { record_id: repInfo.lastInsertRowid, old_identifier: oldIdentifier, new_identifier: newIdentifier || oldIdentifier };
+    });
+    const result = tx();
+    res.status(200).json({ ok: true, ...result });
+  } catch (e) {
+    res.status(409).json({ error: 'Remplacement impossible : ' + e.message });
+  }
 });
 
 module.exports = router;

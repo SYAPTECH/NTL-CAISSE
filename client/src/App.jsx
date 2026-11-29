@@ -22,6 +22,9 @@ import Settings from './pages/Settings.jsx';
 import Audit from './pages/Audit.jsx';
 import Backups from './pages/Backups.jsx';
 import BulkDocs from './pages/BulkDocs.jsx';
+import AdminIdentifiers from './pages/AdminIdentifiers.jsx';
+import AdminReplacements from './pages/AdminReplacements.jsx';
+import AdminAmounts from './pages/AdminAmounts.jsx';
 
 const AuthCtx = createContext(null);
 export const useAuth = () => useContext(AuthCtx);
@@ -53,6 +56,11 @@ const NAV = [
     { to: '/settings', label: 'Paramètres', icon: '⚙️', roles: ['administrateur', 'direction'] },
     { to: '/audit', label: "Journal d'audit", icon: '📜', roles: ['administrateur', 'direction', 'pdg'] },
     { to: '/backups', label: 'Sauvegardes', icon: '💾', roles: ['administrateur', 'pdg'] },
+  ]},
+  { group: 'Identifiants & remplacements', items: [
+    { to: '/admin/identifiants', label: 'Identifiants', icon: '🆔', roles: ['administrateur', 'direction', 'pdg'] },
+    { to: '/admin/remplacements', label: 'Remplacements', icon: '🔁', roles: ['administrateur', 'direction'] },
+    { to: '/admin/montants', label: 'Montants versement', icon: '💰', roles: ['administrateur', 'direction', 'pdg'] },
   ]},
 ];
 
@@ -209,6 +217,9 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/audit" element={<Audit />} />
           <Route path="/backups" element={<Backups />} />
+          <Route path="/admin/identifiants" element={<AdminIdentifiers />} />
+          <Route path="/admin/remplacements" element={<AdminReplacements />} />
+          <Route path="/admin/montants" element={<AdminAmounts />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </Layout>

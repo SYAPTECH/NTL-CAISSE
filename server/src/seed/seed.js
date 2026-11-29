@@ -54,15 +54,24 @@ for (const code of ['consultation_tous', 'pdg_lecture_seule']) {
 }
 
 // ---------------------------------------------------------------- unités
-// Numéros d'unité numériques (1..9+), avec le nom du chef d'unité.
+// Identifiants UN auto (UN1, UN2…), avec le nom du chef d'unité.
 db.prepare('INSERT INTO units (code, name, chef_unit_name) VALUES (?,?,?) ON CONFLICT(code) DO NOTHING')
-  .run('1', 'Unité Dakar Centre', 'Ousmane Ndiaye');
+  .run('UN1', 'Unité Dakar Centre', 'Ousmane Ndiaye');
 db.prepare('INSERT INTO units (code, name, chef_unit_name) VALUES (?,?,?) ON CONFLICT(code) DO NOTHING')
-  .run('2', 'Unité Thiès', 'Aminato Tall');
+  .run('UN2', 'Unité Thiès', 'Aminato Tall');
 // Mise à jour du chef d'unité (idempotente).
-db.prepare('UPDATE units SET chef_unit_name=? WHERE code=?').run('Ousmane Ndiaye', '1');
-db.prepare('UPDATE units SET chef_unit_name=? WHERE code=?').run('Aminato Tall', '2');
+db.prepare('UPDATE units SET chef_unit_name=? WHERE code=?').run('Ousmane Ndiaye', 'UN1');
+db.prepare('UPDATE units SET chef_unit_name=? WHERE code=?').run('Aminato Tall', 'UN2');
 const unitIds = db.prepare('SELECT id, code FROM units ORDER BY id').all().reduce((m, u) => (m[u.code] = u.id, m), {});
+
+// ---------------------------------------------------------------- pool d'identifiants (UN/V/CH)
+// Tout identifiant émis est enregistré dans le pool centralisé.
+const poolInsert = db.prepare(
+  `INSERT OR IGNORE INTO identifier_pool (type, identifier, status, entity_id, entity_label) VALUES (?,?,'actif',?,?)`
+);
+for (const u of db.prepare('SELECT id, code, name FROM units ORDER BY id').all()) {
+  poolInsert.run('unit', u.code, u.id, u.name);
+}
 
 // ---------------------------------------------------------------- utilisateurs
 // num_caisse : numéro de caisse attribué. PDG ajouté. must_change_password=1
@@ -71,10 +80,10 @@ const users = [
   ['admin', 'Administrateur NTL', 'administrateur', null, null, 'Admin@ntl!2026'],
   ['direction', 'Directeur d\'Exploitation', 'direction', null, null, 'Direction@ntl!2026'],
   ['financier', 'Comptable NTL', 'financier', null, null, 'Financier@ntl!2026'],
-  ['caissier1', 'Marie Ndao', 'caissier', '1', 'Caisse 1', 'Caisse@ntl!2026'],
-  ['caissier2', 'Ibrahima Sow', 'caissier', '2', 'Caisse 2', 'Caisse@ntl!2026'],
-  ['resp1', 'Ousmane Ndiaye', 'responsable_unite', '1', null, 'Resp@ntl!2026'],
-  ['resp2', 'Aminato Tall', 'responsable_unite', '2', null, 'Resp@ntl!2026'],
+  ['caissier1', 'Marie Ndao', 'caissier', 'UN1', 'Caisse 1', 'Caisse@ntl!2026'],
+  ['caissier2', 'Ibrahima Sow', 'caissier', 'UN2', 'Caisse 2', 'Caisse@ntl!2026'],
+  ['resp1', 'Ousmane Ndiaye', 'responsable_unite', 'UN1', null, 'Resp@ntl!2026'],
+  ['resp2', 'Aminato Tall', 'responsable_unite', 'UN2', null, 'Resp@ntl!2026'],
   ['pdg', 'PDG NTL', 'pdg', null, null, 'Pdg@ntl!2026'],
 ];
 const userIds = {};
@@ -87,12 +96,13 @@ for (const [username, fullName, role, unit, numCaisse, pwd] of users) {
 }
 
 // ---------------------------------------------------------------- chauffeurs
+// Matricules CH auto (CH001, CH002…).
 const drivers = [
-  ['D001', 'Ndiaye', 'El Hadji', '771111001', '1', 'V001'],
-  ['D002', 'Sow', 'Ibrahima', '771111002', '1', 'V002'],
-  ['D003', 'Ndoye', 'Marie', '771111003', '2', 'V003'],
-  ['D004', 'Tall', 'Ousmane', '771111004', '2', null],
-  ['D005', 'Diallo', 'Abdou', '771111005', '1', 'V004'],
+  ['CH001', 'Ndiaye', 'El Hadji', '771111001', 'UN1', 'V001'],
+  ['CH002', 'Sow', 'Ibrahima', '771111002', 'UN1', 'V002'],
+  ['CH003', 'Ndoye', 'Marie', '771111003', 'UN2', 'V003'],
+  ['CH004', 'Tall', 'Ousmane', '771111004', 'UN2', null],
+  ['CH005', 'Diallo', 'Abdou', '771111005', 'UN1', 'V004'],
 ];
 const driverIds = {};
 for (const [mat, ln, fn, phone, unit, veh] of drivers) {
@@ -102,15 +112,19 @@ for (const [mat, ln, fn, phone, unit, veh] of drivers) {
   ).run(mat, ln, fn, phone, unitIds[unit], '2024-01-15');
   driverIds[mat] = db.prepare('SELECT id FROM drivers WHERE matricule=?').get(mat).id;
 }
+// Pool d'identifiants : matricules chauffeurs.
+for (const d of db.prepare('SELECT id, matricule, last_name, first_name FROM drivers ORDER BY id').all()) {
+  poolInsert.run('driver', d.matricule, d.id, `${d.last_name} ${d.first_name}`);
+}
 
 // ---------------------------------------------------------------- véhicules
 // Marques/modèles issue de la liste déroulante (SUZUKI SPRESSO, TOYOTA VITZ,
 // SUZUKI DZIRE, SUZUKI CELERIO). Types : Camion, Pick-up, Berline, Camionnette.
 const vehicles = [
-  ['V001', 'A-123-B', 'SUZUKI', 'SPRESSO', 'camion', '1'],
-  ['V002', 'B-456-C', 'TOYOTA', 'VITZ', 'berline', '1'],
-  ['V003', 'C-789-D', 'SUZUKI', 'DZIRE', 'pick-up', '2'],
-  ['V004', 'D-012-E', 'SUZUKI', 'CELERIO', 'camionnette', '1'],
+  ['V001', 'A-123-B', 'SUZUKI', 'SPRESSO', 'camion', 'UN1'],
+  ['V002', 'B-456-C', 'TOYOTA', 'VITZ', 'berline', 'UN1'],
+  ['V003', 'C-789-D', 'SUZUKI', 'DZIRE', 'pick-up', 'UN2'],
+  ['V004', 'D-012-E', 'SUZUKI', 'CELERIO', 'camionnette', 'UN1'],
 ];
 const vehicleIds = {};
 for (const [id, reg, brand, model, type, unit] of vehicles) {
@@ -120,6 +134,10 @@ for (const [id, reg, brand, model, type, unit] of vehicles) {
   ).run(id, reg, brand, model, type, unitIds[unit]);
   vehicleIds[id] = db.prepare('SELECT id FROM vehicles WHERE vehicle_identifier=?').get(id).id;
 }
+// Pool d'identifiants : identifiants véhicules.
+for (const v of db.prepare('SELECT id, vehicle_identifier, registration FROM vehicles ORDER BY id').all()) {
+  poolInsert.run('vehicle', v.vehicle_identifier, v.id, `Véhicule ${v.registration}`);
+}
 
 // ---------------------------------------------------------------- affectations (historique complet)
 const assign = db.prepare(
@@ -127,13 +145,13 @@ const assign = db.prepare(
    VALUES (?,?,datetime('now','-30 days'),?,?) ON CONFLICT DO NOTHING`
 );
 const doneBy = userIds.resp1;
-assign.run(vehicleIds.V001, driverIds.D001, doneBy, 'Affectation initiale');
-assign.run(vehicleIds.V002, driverIds.D002, doneBy, 'Affectation initiale');
-assign.run(vehicleIds.V003, driverIds.D003, userIds.resp2, 'Affectation initiale');
-assign.run(vehicleIds.V004, driverIds.D005, doneBy, 'Affectation initiale');
+assign.run(vehicleIds.V001, driverIds.CH001, doneBy, 'Affectation initiale');
+assign.run(vehicleIds.V002, driverIds.CH002, doneBy, 'Affectation initiale');
+assign.run(vehicleIds.V003, driverIds.CH003, userIds.resp2, 'Affectation initiale');
+assign.run(vehicleIds.V004, driverIds.CH005, doneBy, 'Affectation initiale');
 
 // Fiches courantes
-for (const [v, d] of [['V001', 'D001'], ['V002', 'D002'], ['V003', 'D003'], ['V004', 'D005']]) {
+for (const [v, d] of [['V001', 'CH001'], ['V002', 'CH002'], ['V003', 'CH003'], ['V004', 'CH005']]) {
   db.prepare('UPDATE vehicles SET current_driver_id=? WHERE id=?').run(driverIds[d], vehicleIds[v]);
   db.prepare('UPDATE drivers SET vehicle_id=? WHERE id=?').run(vehicleIds[v], driverIds[d]);
 }
@@ -142,11 +160,11 @@ for (const [v, d] of [['V001', 'D001'], ['V002', 'D002'], ['V003', 'D003'], ['V0
 db.prepare(
   `INSERT INTO daily_targets (scope_type, scope_id, amount, effective_date, created_by)
    VALUES ('driver',?,25000,'2024-01-01',?) ON CONFLICT DO NOTHING`
-).run(driverIds.D001, userIds.admin);
+).run(driverIds.CH001, userIds.admin);
 db.prepare(
   `INSERT INTO daily_targets (scope_type, scope_id, amount, effective_date, created_by)
    VALUES ('driver',?,35000,'2025-06-01',?) ON CONFLICT DO NOTHING`
-).run(driverIds.D002, userIds.admin);
+).run(driverIds.CH002, userIds.admin);
 db.prepare(
   `INSERT INTO daily_targets (scope_type, scope_id, amount, effective_date, created_by)
    VALUES ('vehicle',?,30000,'2024-03-01',?) ON CONFLICT DO NOTHING`
@@ -160,11 +178,11 @@ db.prepare(
 db.prepare(
   `INSERT INTO driver_rest_days (driver_id, rest_date, kind, status, justification, requested_by)
    VALUES (?, date('now','+2 days'), 'demande', 'en_attente', 'Repos hebdomadaire', ?) ON CONFLICT DO NOTHING`
-).run(driverIds.D004, userIds.resp2);
+).run(driverIds.CH004, userIds.resp2);
 db.prepare(
   `INSERT INTO driver_rest_days (driver_id, rest_date, kind, status, justification, approved_by, approved_at)
    VALUES (?, date('now','-1 days'), 'approuve', 'approuve', 'Repos hebdomadaire', ?, datetime('now')) ON CONFLICT DO NOTHING`
-).run(driverIds.D003, userIds.resp2);
+).run(driverIds.CH003, userIds.resp2);
 
 // ---------------------------------------------------------------- échéances + versements démo
 const today = new Date().toISOString().slice(0, 10);
@@ -184,10 +202,10 @@ if (isDemo) {
       amount, method, cashier, 'Donnée démo SYAPTECH', status);
     return info.lastInsertRowid;
   };
-  const p1 = makePayment(driverIds.D001, vehicleIds.V001, 20000, 'especes', userIds.caissier1, 'enregistre');
-  const p2 = makePayment(driverIds.D002, vehicleIds.V002, 15000, 'wave', userIds.caissier1, 'en_attente_validation');
-  makePayment(driverIds.D003, vehicleIds.V003, 15000, 'orange_money', userIds.caissier2, 'valide');
-  makePayment(driverIds.D005, vehicleIds.V004, 10000, 'autre_mobile', userIds.caissier2, 'valide');
+  const p1 = makePayment(driverIds.CH001, vehicleIds.V001, 20000, 'especes', userIds.caissier1, 'enregistre');
+  const p2 = makePayment(driverIds.CH002, vehicleIds.V002, 15000, 'wave', userIds.caissier1, 'en_attente_validation');
+  makePayment(driverIds.CH003, vehicleIds.V003, 15000, 'orange_money', userIds.caissier2, 'valide');
+  makePayment(driverIds.CH005, vehicleIds.V004, 10000, 'autre_mobile', userIds.caissier2, 'valide');
 
   // Caisse ouverte + clôture avec écart pour démonstration de l'alerte.
   const reg = db.prepare('INSERT INTO cash_registers (cashier_id, label) VALUES (?,?)').run(userIds.caissier1, 'Caisse principale');
@@ -195,12 +213,23 @@ if (isDemo) {
     `INSERT INTO cash_sessions (cash_register_id, session_date, opened_by, opening_balance) VALUES (?,?,?,0)`
   ).run(reg.lastInsertRowid, today, userIds.caissier1);
   db.prepare(`UPDATE payments SET cash_session_id=? WHERE id IN (?,?)`).run(sess.lastInsertRowid, p1, p2);
-  db.prepare(`UPDATE payments SET unit_id=? WHERE cash_session_id=?`).run(unitIds['1'], sess.lastInsertRowid);
-  db.prepare(`UPDATE payments SET unit_id=? WHERE cash_session_id=?`).run(unitIds['2'], sess.lastInsertRowid);
+  db.prepare(`UPDATE payments SET unit_id=? WHERE cash_session_id=?`).run(unitIds['UN1'], sess.lastInsertRowid);
+  db.prepare(`UPDATE payments SET unit_id=? WHERE cash_session_id=?`).run(unitIds['UN2'], sess.lastInsertRowid);
 
   const fin = db.prepare(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.code='financier' LIMIT 1`).get();
-  alertPendingValidation(db, { id: p2, receipt_number: db.prepare('SELECT receipt_number FROM payments WHERE id=?').get(p2).receipt_number, amount: 15000, unit_id: unitIds['1'], driver_name: 'Sow Ibrahima' }, fin.id);
+  alertPendingValidation(db, { id: p2, receipt_number: db.prepare('SELECT receipt_number FROM payments WHERE id=?').get(p2).receipt_number, amount: 15000, unit_id: unitIds['UN1'], driver_name: 'Sow Ibrahima' }, fin.id);
 }
+
+// ---------------------------------------------------------------- montant de versement centralisé
+// Un montant officiel (FCFA) s'applique à tous les chauffeurs/véhicules.
+db.prepare(
+  `INSERT INTO payment_amount_settings (amount, currency, is_active, effective_at, updated_by, updated_at)
+   VALUES (30000, 'FCFA', 1, datetime('now'), ?, datetime('now'))`
+).run(userIds.admin);
+db.prepare(
+  `INSERT INTO payment_amount_history (old_amount, new_amount, changed_by, note)
+   VALUES (NULL, 30000, ?, 'Montant initial de démonstration')`
+).run(userIds.admin);
 
 console.log(`Seed terminé. Données ${isDemo ? 'DÉMONSTRATION' : 'principales'} injectées.`);
 console.log('Comptes : admin/Admin@ntl!2026, direction/Direction@ntl!2026, financier/Financier@ntl!2026,');
