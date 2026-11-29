@@ -2,6 +2,7 @@ const express = require('express');
 const { getDb } = require('../db/database');
 const { genererMatricule } = require('../services/identifiants');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { scopeClause, inScope } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
 
 const router = express.Router();
@@ -14,6 +15,10 @@ router.get('/', (req, res) => {
   const { unitId, status, q } = req.query;
   const where = ['d.deleted_at IS NULL'];
   const args = [];
+  // Isolement des données : un responsable d'unité / un caissier ne voient
+  // que les chauffeurs de sa propre unité (sa caisse). Appliqué côté serveur.
+  const scope = scopeClause(req.user, 'd');
+  if (scope.clause) { where.push(scope.clause); args.push(...scope.args); }
   if (unitId) { where.push('d.unit_id = ?'); args.push(unitId); }
   if (status) { where.push('d.status = ?'); args.push(status); }
   if (q) {
@@ -40,6 +45,9 @@ router.get('/:id', (req, res) => {
      LEFT JOIN units u ON u.id = d.unit_id WHERE d.id=?`
   ).get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Chauffeur introuvable' });
+  // Protection : un responsable d'unité / un caissier ne peut consulter
+  // qu'un chauffeur de sa propre unité (sa caisse).
+  if (!inScope(req.user, d)) return res.status(403).json({ error: 'Accès refusé — ce chauffeur n\'appartient pas à votre unité/caisse' });
   // Historique complet : affectations et historique des versements (jamais supprimé)
   const assignments = db.prepare(
     `SELECT va.*, v.registration, v.brand, v.model, v.vehicle_identifier,
@@ -72,11 +80,15 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
+  // Pour un responsable d'unité, l'unité est forcée à sa propre unité (pas d'ambiguïté).
+  const unitIdFinal = req.user.role_code === 'responsable_unite'
+    ? req.user.unit_id
+    : (unitId || null);
   try {
     const info = db.prepare(
       `INSERT INTO drivers (matricule, last_name, first_name, phone, unit_id, vehicle_id, entry_date, daily_target_amount, observations)
        VALUES (?,?,?,?,?,?,?,?,?)`
-    ).run(matriculeFinal, lastName, firstName, phone || null, unitId || null, vehicleId || null,
+    ).run(matriculeFinal, lastName, firstName, phone || null, unitIdFinal, vehicleId || null,
       entryDate, dailyTargetAmount || 0, observations || null);
     // Si un véhicule est attribué, création de l'affectation historique.
     if (vehicleId) {
@@ -100,16 +112,22 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
   if (!d) return res.status(404).json({ error: 'Chauffeur introuvable' });
   const { lastName, firstName, phone, unitId, dailyTargetAmount, observations, status } = req.body || {};
   const db = getDb();
+  // Protection : un responsable d'unité ne peut modifier qu'un chauffeur de sa propre unité.
+  if (!inScope(req.user, d)) return res.status(403).json({ error: 'Accès refusé — ce chauffeur n\'appartient pas à votre unité/caisse' });
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
+  // L'unité ne peut être changée que par un profil global (responsable : unité forcée).
+  const unitIdFinal = req.user.role_code === 'responsable_unite'
+    ? req.user.unit_id
+    : (unitId !== undefined ? unitId : d.unit_id);
   db.prepare(
     `UPDATE drivers SET last_name=?, first_name=?, phone=?, unit_id=?, daily_target_amount=?, observations=?,
        status=?, updated_at=datetime('now') WHERE id=?`
   ).run(
     lastName || d.last_name, firstName || d.first_name,
     phone !== undefined ? phone : d.phone,
-    unitId !== undefined ? unitId : d.unit_id,
+    unitIdFinal,
     dailyTargetAmount !== undefined ? dailyTargetAmount : d.daily_target_amount,
     observations !== undefined ? observations : d.observations,
     status || d.status, req.params.id
@@ -137,6 +155,7 @@ router.delete('/:id', requireRole('administrateur', 'direction', 'responsable_un
   const d = db.prepare('SELECT * FROM drivers WHERE id=?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Chauffeur introuvable' });
   if (d.deleted_at) return res.status(409).json({ error: 'Chauffeur déjà supprimé' });
+  if (!inScope(req.user, d)) return res.status(403).json({ error: 'Accès refusé — ce chauffeur n\'appartient pas à votre unité/caisse' });
   if (req.user.role_code === 'responsable_unite' && d.unit_id !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }

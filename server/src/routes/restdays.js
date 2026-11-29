@@ -1,6 +1,7 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { scopeClause } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
 const { alertRestRequest } = require('../services/alerts');
 const { generateDailyCollections } = require('../services/businessRules');
@@ -15,6 +16,10 @@ router.get('/rest-days', (req, res) => {
   const { driverId, from, to } = req.query;
   const where = [];
   const args = [];
+  // Isolement : un responsable d'unité / un caissier ne voit que les repos des
+  // chauffeurs de sa propre unité (sa caisse).
+  const scope = scopeClause(req.user, 'd');
+  if (scope.clause) { where.push(scope.clause); args.push(...scope.args); }
   if (driverId) { where.push('r.driver_id = ?'); args.push(driverId); }
   if (from) { where.push('r.rest_date >= ?'); args.push(from); }
   if (to) { where.push('r.rest_date <= ?'); args.push(to); }

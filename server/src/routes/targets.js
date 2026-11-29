@@ -1,6 +1,7 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { scopeClause } = require('../services/scoping');
 const { audit, generateDailyCollections, resolveDailyTarget } = require('../services/businessRules');
 
 const router = express.Router();
@@ -12,6 +13,13 @@ router.get('/', (req, res) => {
   const { scopeType, scopeId } = req.query;
   const where = [];
   const args = [];
+  // Isolement : les objectifs hors unité (chauffeur/véhicule d'une autre unité)
+  // ne sont pas visibles par un responsable d'unité / un caissier.
+  const scope = scopeClause(req.user, 'd');
+  if (scope.clause) {
+    where.push(`(t.scope_type = 'global' OR d.unit_id = ? OR v.unit_id = ?)`);
+    args.push(...scope.args, ...scope.args);
+  }
   if (scopeType) { where.push('t.scope_type = ?'); args.push(scopeType); }
   if (scopeId) { where.push('t.scope_id = ?'); args.push(scopeId); }
   const rows = db.prepare(
@@ -70,6 +78,10 @@ router.get('/resolve/:driverId', (req, res) => {
 router.get('/collections', (req, res) => {
   const db = getDb();
   const date = req.query.date || new Date().toISOString().slice(0, 10);
+  // Isolement : un responsable d'unité / un caissier ne voit que les échéances
+  // des chauffeurs de sa propre unité (sa caisse).
+  const scope = scopeClause(req.user, 'd');
+  const scopeSql = scope.clause ? `AND ${scope.clause}` : '';
   const rows = db.prepare(
     `SELECT c.*, d.last_name, d.first_name, d.matricule, u.name AS unit_name,
             v.registration AS vehicle_registration
@@ -77,9 +89,9 @@ router.get('/collections', (req, res) => {
      JOIN drivers d ON d.id = c.driver_id
      LEFT JOIN units u ON u.id = c.unit_id
      LEFT JOIN vehicles v ON v.id = c.vehicle_id
-     WHERE c.collection_date=?
+     WHERE c.collection_date=? ${scopeSql}
      ORDER BY c.unit_id, d.matricule`
-  ).all(date);
+  ).all(date, ...scope.args);
   res.json(rows);
 });
 

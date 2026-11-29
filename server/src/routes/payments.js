@@ -140,7 +140,7 @@ router.get('/export/xlsx', async (req, res) => {
     { key: 'unit_name', header: 'Unité', width: 14 },
     { key: 'cashier_name', header: 'Caissier', width: 18 },
     { key: 'amount', header: 'Montant (FCFA)', width: 16 },
-    { key: 'payment_method', header: 'Paiement', width: 14 },
+    { key: 'payment_method', header: "Méthode d'enregistrement du versement", width: 20 },
     { key: 'status', header: 'Statut', width: 20 },
     { key: 'transaction_ref', header: 'Réf. transaction', width: 20 },
   ], enriched);
@@ -196,8 +196,17 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
   }
   const driver = db.prepare(`SELECT * FROM drivers WHERE id=?`).get(driverId);
   if (!driver) return res.status(400).json({ error: 'Chauffeur introuvable' });
+  // Isolement : un caissier ne peut enregistrer un versement que pour un
+  // chauffeur de sa propre caisse (sa unité de rattachement).
+  if (req.user.role_code === 'caissier' && req.user.unit_id != null && driver.unit_id !== req.user.unit_id) {
+    return res.status(403).json({ error: 'Accès refusé — ce chauffeur n\'appartient pas à votre caisse' });
+  }
   const vehicle = vehicleId ? db.prepare('SELECT * FROM vehicles WHERE id=?').get(vehicleId) : null;
   if (vehicleId && !vehicle) return res.status(400).json({ error: 'Véhicule introuvable' });
+  // Isolement : un caissier ne peut associer un véhicule hors de sa caisse.
+  if (req.user.role_code === 'caissier' && req.user.unit_id != null && vehicle && vehicle.unit_id !== req.user.unit_id) {
+    return res.status(403).json({ error: 'Accès refusé — ce véhicule n\'appartient pas à votre caisse' });
+  }
 
   const pDate = paymentDate || new Date().toISOString().slice(0, 10);
   const pTime = paymentTime || new Date().toTimeString().slice(0, 8);
@@ -223,12 +232,24 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
       `SELECT * FROM cash_sessions WHERE cash_register_id=? AND session_date=? AND status='ouverte'`
     ).get(registerId, pDate);
     if (!session) {
-      const sInfo = db.prepare(
-        `INSERT INTO cash_sessions (cash_register_id, session_date, opened_by, opening_balance)
-         VALUES (?,?,?,0)`
-      ).run(registerId, pDate, req.user.id);
-      session = db.prepare('SELECT * FROM cash_sessions WHERE id=?').get(sInfo.lastInsertRowid);
-      audit(req.user, 'ouverture_caisse', 'cash_session', session.id, { date: pDate, opening_balance: 0 });
+      // Une session du jour existe déjà mais est clôturée : on la rouvre pour
+      // accepter le versement (historique de clôture conservé en base).
+      const existing = db.prepare(
+        `SELECT * FROM cash_sessions WHERE cash_register_id=? AND session_date=?`
+      ).get(registerId, pDate);
+      if (existing) {
+        db.prepare(`UPDATE cash_sessions SET status='ouverte', closed_at=NULL, closed_by=NULL WHERE id=?`)
+          .run(existing.id);
+        audit(req.user, 'reouverture_caisse', 'cash_session', existing.id, { date: pDate, motif: 'versement enregistré après clôture' });
+        session = existing;
+      } else {
+        const sInfo = db.prepare(
+          `INSERT INTO cash_sessions (cash_register_id, session_date, opened_by, opening_balance)
+           VALUES (?,?,?,0)`
+        ).run(registerId, pDate, req.user.id);
+        session = db.prepare('SELECT * FROM cash_sessions WHERE id=?').get(sInfo.lastInsertRowid);
+        audit(req.user, 'ouverture_caisse', 'cash_session', session.id, { date: pDate, opening_balance: 0 });
+      }
     }
 
     // Atomicité : génération du reçu + versement + mouvement de caisse.

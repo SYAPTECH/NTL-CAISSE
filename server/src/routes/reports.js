@@ -19,7 +19,7 @@ const REPORT_TYPES = {
       { key: 'driver', header: 'Chauffeur', width: 22 },
       { key: 'vehicle', header: 'Véhicule', width: 20 },
       { key: 'amount', header: 'Montant (FCFA)', width: 15 },
-      { key: 'method', header: 'Paiement', width: 14 },
+      { key: 'method', header: "Méthode d'enregistrement", width: 14 },
       { key: 'cashier', header: 'Caissier', width: 18 },
       { key: 'status', header: 'Statut', width: 22 },
     ],
@@ -43,7 +43,7 @@ const REPORT_TYPES = {
       { key: 'receipt_number', header: 'Reçu', width: 18 },
       { key: 'driver', header: 'Chauffeur', width: 22 },
       { key: 'amount', header: 'Montant (FCFA)', width: 15 },
-      { key: 'method', header: 'Paiement', width: 14 },
+      { key: 'method', header: "Méthode d'enregistrement", width: 14 },
       { key: 'status', header: 'Statut', width: 22 },
     ],
     scope: `AND p.payment_date = ?`,
@@ -60,7 +60,7 @@ const REPORT_TYPES = {
       { key: 'receipt_number', header: 'Reçu', width: 18 },
       { key: 'driver', header: 'Chauffeur', width: 22 },
       { key: 'amount', header: 'Montant (FCFA)', width: 15 },
-      { key: 'method', header: 'Paiement', width: 14 },
+      { key: 'method', header: "Méthode d'enregistrement", width: 14 },
       { key: 'status', header: 'Statut', width: 22 },
     ],
     scope: `AND p.payment_date = ?`,
@@ -77,7 +77,7 @@ const REPORT_TYPES = {
       { key: 'driver', header: 'Chauffeur', width: 22 },
       { key: 'date', header: 'Date', width: 12 },
       { key: 'amount', header: 'Montant (FCFA)', width: 15 },
-      { key: 'method', header: 'Paiement', width: 14 },
+      { key: 'method', header: "Méthode d'enregistrement", width: 14 },
       { key: 'status', header: 'Statut', width: 22 },
     ],
     scope: `AND p.payment_date BETWEEN ? AND ?`,
@@ -104,7 +104,7 @@ const REPORT_TYPES = {
     title: 'Rapport par moyen de paiement',
     desc: 'Récapitulation par mode de paiement',
     columns: [
-      { key: 'method', header: 'Mode de paiement', width: 18 },
+      { key: 'method', header: "Méthode d'enregistrement", width: 18 },
       { key: 'nb', header: 'Nombre', width: 10 },
       { key: 'enregistre', header: 'Enregistré (FCFA)', width: 18 },
       { key: 'valide', header: 'Validé (FCFA)', width: 18 },
@@ -165,7 +165,7 @@ const REPORT_TYPES = {
       { key: 'date', header: 'Date', width: 12 },
       { key: 'driver', header: 'Chauffeur', width: 22 },
       { key: 'amount', header: 'Montant (FCFA)', width: 15 },
-      { key: 'method', header: 'Paiement', width: 14 },
+      { key: 'method', header: "Méthode d'enregistrement", width: 14 },
     ],
     scope: `AND p.status IN ('enregistre','valide_caissier','en_attente_validation','hors_ligne') AND p.payment_date BETWEEN ? AND ?`,
     query: `SELECT p.receipt_number, p.payment_date AS date,
@@ -296,8 +296,9 @@ router.get('/:type/pdf', (req, res) => {
   const db = getDb();
   const [a, b] = periodParams(req, req.params.type);
   const rows = db.prepare(`${def.query} ${def.scope} ${scopeForUser(req)}`).all(...bindArgs(`${def.query} ${def.scope} ${scopeForUser(req)}`, [a, b]));
+  const periodLabel = (b && b !== a) ? `${a} → ${b}` : String(a || '—');
   const doc = reportPdf(def.title, def.columns, rows,
-    `Période : ${a}${b !== a ? ' → ' + b : ''} — Généré le ${new Date().toISOString().slice(0, 10)}`);
+    `Période : ${periodLabel} — Généré le ${new Date().toISOString().slice(0, 10)}`);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="rapport-${req.params.type}.pdf"`);
   doc.pipe(res);

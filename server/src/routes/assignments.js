@@ -1,6 +1,7 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { scopeClause } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
 const { alertAssignmentChange } = require('../services/alerts');
 const { generateDailyCollections } = require('../services/businessRules');
@@ -14,6 +15,13 @@ router.get('/', (req, res) => {
   const { vehicleId, driverId, q } = req.query;
   const where = [];
   const args = [];
+  // Isolement : un responsable d'unité / un caissier ne voit que les
+  // affectations concernant sa propre unité (chauffeur ou véhicule).
+  const scope = scopeClause(req.user, 'd');
+  if (scope.clause) {
+    where.push(`(d.unit_id = ? OR v.unit_id = ?)`);
+    args.push(...scope.args, ...scope.args);
+  }
   if (vehicleId) { where.push('va.vehicle_id = ?'); args.push(vehicleId); }
   if (driverId) { where.push('va.driver_id = ?'); args.push(driverId); }
   const rows = db.prepare(
@@ -46,6 +54,9 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   if (!driver) return res.status(404).json({ error: 'Chauffeur introuvable' });
   if (req.user.role_code === 'responsable_unite' && vehicle.unit_id !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez affecter que les véhicules de votre unité' });
+  }
+  if (req.user.role_code === 'responsable_unite' && driver.unit_id !== req.user.unit_id) {
+    return res.status(403).json({ error: 'Vous ne pouvez affecter que les chauffeurs de votre unité' });
   }
 
   // Précision milliseconde : la fin d'affectation doit pouvoir coïncider avec le début

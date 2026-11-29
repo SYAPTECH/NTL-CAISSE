@@ -72,3 +72,13 @@ export async function apiDownload(path, filename) {
 export const fmtMoney = (v) => new Intl.NumberFormat('fr-FR').format(Number(v || 0)) + ' FCFA';
 export const fmtDate = (v) => (v || '—').slice(0, 10);
 export const fmtDateTime = (v) => (v || '—').replace('T', ' ').slice(0, 19);
+
+// Méthode d'enregistrement du versement : affichage lisible de la méthode
+// réellement enregistrée (code de base → libellé). La valeur stockée en base
+// n'est jamais modifiée — seul l'affichage est normalisé.
+export const fmtMethod = (m) => ({
+  especes: 'Espèces',
+  wave: 'Wave',
+  orange_money: 'Orange Money',
+  autre_mobile: 'Autre Mobile Money',
+}[m] || (m || '—').replace('_', ' '));

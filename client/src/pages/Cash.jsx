@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { api, fmtMoney, fmtDateTime } from '../api.js';
+import { api, fmtMoney, fmtDateTime, fmtMethod } from '../api.js';
 import { Card, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
@@ -109,7 +109,7 @@ export default function Cash() {
           { key: 'receipt_number', label: 'Reçu' },
           { key: 'driver', label: 'Chauffeur', render: (p) => `${p.matricule} ${p.driver_last_name} ${p.driver_first_name}` },
           { key: 'amount', label: 'Montant', render: (p) => fmtMoney(p.amount) },
-          { key: 'method', label: 'Type', render: (p) => <Badge status={p.payment_method === 'especes' ? 'green' : 'blue'}>{p.payment_method.replace('_', ' ')}</Badge> },
+          { key: 'method', label: "Méthode d'enregistrement du versement", render: (p) => <Badge status={p.payment_method === 'especes' ? 'green' : 'blue'}>{fmtMethod(p.payment_method)}</Badge> },
           { key: 'status', label: 'Statut', render: (p) => <Badge status={p.status} /> },
         ]} empty="Aucun versement attaché à cette session" />
       </Card>

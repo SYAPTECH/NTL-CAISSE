@@ -153,7 +153,7 @@ const today = new Date().toISOString().slice(0, 10);
     Math.abs(stats.data.encaissee - 55000) < 0.01, stats.data);
 
   // Versement partiel (12) : chauffeur avec objectif 25 000, versement de 10 000 → status partiel
-  const d3 = await api('POST', '/drivers', { token: admin, body: { matricule: `T${stamp}C`, lastName: 'Test', firstName: 'Partiel', phone: '770000002', unitId: 1, entryDate: today, dailyTargetAmount: 25000 }});
+  const d3 = await api('POST', '/drivers', { token: admin, body: { matricule: `T${stamp}C`, lastName: 'Test', firstName: 'Partiel', phone: '770000002', unitId: 2, entryDate: today, dailyTargetAmount: 25000 }});
   const driver3Id = d3.data.id;
   const payPartiel = await api('POST', '/payments', { token: caiss2, body: { driverId: driver3Id, amount: 10000, paymentMethod: 'especes' }});
   ok('12. Versement partiel enregistré', payPartiel.status === 201);

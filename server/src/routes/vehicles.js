@@ -2,6 +2,7 @@ const express = require('express');
 const { getDb } = require('../db/database');
 const { genererIdentifiantVehicule } = require('../services/identifiants');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { scopeClause, inScope } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
 
 const router = express.Router();
@@ -27,6 +28,10 @@ router.get('/', (req, res) => {
   // Les véhicules supprimés sont exclus des listes actives (historique conservé).
   const where = ['v.deleted_at IS NULL'];
   const args = [];
+  // Isolement des données : un responsable d'unité / un caissier ne voient
+  // que les véhicules de sa propre unité (sa caisse). Appliqué côté serveur.
+  const scope = scopeClause(req.user, 'v');
+  if (scope.clause) { where.push(scope.clause); args.push(...scope.args); }
   if (unitId) { where.push('v.unit_id = ?'); args.push(unitId); }
   if (status) { where.push('v.status = ?'); args.push(status); }
   if (q) {
@@ -53,6 +58,9 @@ router.get('/:id', (req, res) => {
      LEFT JOIN units u ON u.id = v.unit_id WHERE v.id=?`
   ).get(req.params.id);
   if (!v) return res.status(404).json({ error: 'Véhicule introuvable' });
+  // Protection : un responsable d'unité / un caissier ne peut consulter
+  // qu'un véhicule de sa propre unité (sa caisse).
+  if (!inScope(req.user, v)) return res.status(403).json({ error: 'Accès refusé — ce véhicule n\'appartient pas à votre unité/caisse' });
   const history = db.prepare(
     `SELECT va.*, d.last_name, d.first_name, d.matricule, u.full_name AS done_by_name
      FROM vehicle_assignments va
@@ -76,6 +84,10 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
+  // Pour un responsable d'unité, l'unité est forcée à sa propre unité.
+  const unitIdFinal = req.user.role_code === 'responsable_unite'
+    ? req.user.unit_id
+    : (unitId || null);
   const typeVal = req.body.type || 'camion';
   if (!TYPES_AUTORISES.includes(typeVal)) {
     return res.status(400).json({ error: 'Type de véhicule invalide. Valeurs autorisées : ' + TYPES_AUTORISES.join(', ') });
@@ -90,7 +102,7 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
       `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
        VALUES (?,?,?,?,?,?,?,?)`
     ).run(identifierFinal, registration, brand, model, typeVal,
-      unitId || null, dailyTargetAmount || 0, observations || null);
+      unitIdFinal, dailyTargetAmount || 0, observations || null);
     audit(req.user, 'creation_vehicule', 'vehicle', info.lastInsertRowid, { registration });
     res.status(201).json({ id: info.lastInsertRowid });
   } catch (e) {
@@ -103,6 +115,8 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
   const v = db.prepare('SELECT * FROM vehicles WHERE id=?').get(req.params.id);
   if (!v) return res.status(404).json({ error: 'Véhicule introuvable' });
   const { brand, model, type, unitId, status, dailyTargetAmount, observations } = req.body || {};
+  // Protection : un responsable d'unité ne peut modifier qu'un véhicule de sa propre unité.
+  if (!inScope(req.user, v)) return res.status(403).json({ error: 'Accès refusé — ce véhicule n\'appartient pas à votre unité/caisse' });
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
@@ -110,12 +124,16 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
   if (!TYPES_AUTORISES.includes(typeFinal)) {
     return res.status(400).json({ error: `Type de véhicule invalide. Valeurs autorisées : ${TYPES_AUTORISES.join(', ')}` });
   }
+  // L'unité ne peut être changée que par un profil global (responsable : unité forcée).
+  const unitIdFinal = req.user.role_code === 'responsable_unite'
+    ? req.user.unit_id
+    : (unitId !== undefined ? unitId : v.unit_id);
   db.prepare(
     `UPDATE vehicles SET brand=?, model=?, type=?, unit_id=?, status=?, daily_target_amount=?, observations=?, updated_at=datetime('now')
      WHERE id=?`
   ).run(
     brand || v.brand, model || v.model, typeFinal,
-    unitId !== undefined ? unitId : v.unit_id,
+    unitIdFinal,
     status || v.status,
     dailyTargetAmount !== undefined ? dailyTargetAmount : v.daily_target_amount,
     observations !== undefined ? observations : v.observations,
@@ -131,6 +149,7 @@ router.delete('/:id', requireRole('administrateur', 'direction', 'responsable_un
   const v = db.prepare('SELECT * FROM vehicles WHERE id=?').get(req.params.id);
   if (!v) return res.status(404).json({ error: 'Véhicule introuvable' });
   if (v.deleted_at) return res.status(409).json({ error: 'Véhicule déjà supprimé' });
+  if (!inScope(req.user, v)) return res.status(403).json({ error: 'Accès refusé — ce véhicule n\'appartient pas à votre unité/caisse' });
   if (req.user.role_code === 'responsable_unite' && v.unit_id !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }

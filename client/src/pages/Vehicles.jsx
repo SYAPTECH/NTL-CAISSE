@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
+import { useAuth } from '../App.jsx';
 
 const emptyForm = { vehicleIdentifier: '', registration: '', brand: '', model: '', type: 'camion', unitId: '', dailyTargetAmount: '', observations: '', status: 'en_service' };
 
@@ -12,6 +13,8 @@ const TYPES = [
 ];
 
 export default function Vehicles() {
+  const { user } = useAuth();
+  const canManage = user.role_code !== 'caissier' && user.role_code !== 'pdg';
   const list = useAsync(() => api('GET', '/vehicles'), []);
   const [catalog, setCatalog] = useState({ marques_modeles: [], types: TYPES });
   const [units, setUnits] = useState([]);
@@ -54,7 +57,7 @@ export default function Vehicles() {
   return (
     <div>
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
-      <Card title="Parc automobile" actions={<button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Ajouter</button>}>
+      <Card title="Parc automobile" actions={canManage ? <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Ajouter</button> : null}>
         <div className="toolbar">
           <input placeholder="Recherche (immatriculation, marque, modèle)" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 340 }} />
         </div>
@@ -70,8 +73,8 @@ export default function Vehicles() {
             { key: 'actions', label: '', render: (v) => (
               <div className="flex">
                 <button className="btn secondary sm" onClick={() => setDetail(v)}>Historique</button>
-                <button className="btn secondary sm" onClick={() => setForm({ ...v, unitId: v.unit_id || '', dailyTargetAmount: v.daily_target_amount || '' })}>Modifier</button>
-                <button className="btn danger sm" onClick={() => setDelTarget(v)}>Supprimer</button>
+                {canManage && <button className="btn secondary sm" onClick={() => setForm({ ...v, unitId: v.unit_id || '', dailyTargetAmount: v.daily_target_amount || '' })}>Modifier</button>}
+                {canManage && <button className="btn danger sm" onClick={() => setDelTarget(v)}>Supprimer</button>}
               </div>
             ) },
           ]}

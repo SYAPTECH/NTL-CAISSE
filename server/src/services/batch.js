@@ -57,14 +57,26 @@ function getPayments(filters, limit, offset) {
   return db.prepare(sql).all(...args, limit, offset);
 }
 
+// Filtres d'isolement imposés par profil : un caissier ne génère que ses propres
+// reçus ; un responsable d'unité uniquement ceux de son unité. Ces filtres
+// l'emportent sur les filtres fournis par l'utilisateur (ne peuvent être contournés).
+function userScopeFilters(user) {
+  if (!user) return {};
+  if (user.role_code === 'caissier') return { cashierId: user.id };
+  if (user.role_code === 'responsable_unite') return { unitId: user.unit_id };
+  return {};
+}
+
 function createJob({ jobType, format, filters, user }) {
   const db = getDb();
   ensureExportDir();
-  const total = countPayments(filters);
+  // Les filtres d'isolement du profil sont appliqués en priorité.
+  const effectiveFilters = { ...(filters || {}), ...userScopeFilters(user) };
+  const total = countPayments(effectiveFilters);
   const info = db.prepare(
     `INSERT INTO batch_jobs (job_type, format, filters, total, status, created_by, created_by_name)
      VALUES (?,?,?,?,?,?,?)`
-  ).run(jobType, format, JSON.stringify(filters || {}), total, 'en_attente',
+  ).run(jobType, format, JSON.stringify(effectiveFilters), total, 'en_attente',
     user ? user.id : null, user ? user.full_name : null);
   return db.prepare('SELECT * FROM batch_jobs WHERE id=?').get(info.lastInsertRowid);
 }

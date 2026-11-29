@@ -34,8 +34,8 @@ const NAV = [
     { to: '/alerts', label: 'Alertes', icon: '🔔', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
   ]},
   { group: 'Opérations', items: [
-    { to: '/drivers', label: 'Chauffeurs', icon: '👤', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },
-    { to: '/vehicles', label: 'Véhicules', icon: '🚚', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },
+    { to: '/drivers', label: 'Chauffeurs', icon: '👤', roles: ['administrateur', 'direction', 'responsable_unite', 'caissier', 'pdg'] },
+    { to: '/vehicles', label: 'Véhicules', icon: '🚚', roles: ['administrateur', 'direction', 'responsable_unite', 'caissier', 'pdg'] },
     { to: '/assignments', label: 'Affectations', icon: '🔗', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },
     { to: '/rest-days', label: 'Repos & absences', icon: '📅', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },
     { to: '/units', label: 'Unités', icon: '🏢', roles: ['administrateur', 'direction', 'responsable_unite', 'pdg'] },

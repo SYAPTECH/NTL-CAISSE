@@ -60,6 +60,25 @@ function baseDocument() {
   return doc;
 }
 
+// Affichage lisible de la méthode d'enregistrement du versement (code de base → libellé).
+function fmtMethod(m) {
+  const map = {
+    especes: 'Espèces',
+    wave: 'Wave',
+    orange_money: 'Orange Money',
+    autre_mobile: 'Autre Mobile Money',
+  };
+  return map[m] || String(m || '—').replace('_', ' ');
+}
+
+// Format de date lisible (JJ/MM/AAAA) — date réelle du document.
+function fmtDocDate(d) {
+  if (!d) return '—';
+  const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  return String(d);
+}
+
 function footer(doc) {
   const margin = 45;
   const W = doc.page.width - margin * 2;
@@ -82,7 +101,6 @@ function receiptPdf(payment, driver, vehicle, cashier, options = {}) {
   const W = doc.page.width - margin * 2;
   const cashierName = options.cashierName || (cashier && cashier.full_name) || payment.cashier_name || '—';
   const financierName = options.financierName || null;
-  const cashierValidated = !!(options.cashierValidated ?? (payment.status === 'valide_caissier' || payment.status === 'valide' || payment.status === 'en_attente_validation'));
   const financierValidated = !!(options.financierValidated ?? (payment.status === 'valide'));
   // Position locale explicite (pdfkit avance doc.y lui-même — on ne l'utilise pas).
   let y = 128;
@@ -96,7 +114,7 @@ function receiptPdf(payment, driver, vehicle, cashier, options = {}) {
     ['Véhicule', vehicle ? `${vehicle.brand} ${vehicle.model} — ${vehicle.registration}` : '—'],
     ['Unité', payment.unit_name || '—'],
     ['Montant', `${payment.amount.toLocaleString('fr-FR')} ${config.currency}`],
-    ['Moyen de paiement', payment.payment_method.toUpperCase()],
+    ['Méthode d\'enregistrement du versement', fmtMethod(payment.payment_method)],
     ['Caissier', cashier ? cashier.full_name : payment.cashier_name || '—'],
     ['Référence de transaction', payment.transaction_ref || '—'],
     ['Statut de validation', ({
@@ -118,27 +136,23 @@ function receiptPdf(payment, driver, vehicle, cashier, options = {}) {
   doc.fontSize(9).fillColor('#555').font('Helvetica')
     .text(`Note du caissier : ${payment.note || '—'}`, margin, y, { width: W });
   y += 20;
-  // Signatures : chaque validation fait apparaître le nom du validateur sous sa signature.
-  // Signature du caissier (après sa validation / premier visa).
+  // Zones de signature :
+  //  - Visa du caissier : nom et prénom du caissier + date du document,
+  //    affichés automatiquement (pas de saisie manuelle, pas de confusion entre caissiers).
+  //  - Zone distincte pour le responsable financier.
+  // Aucune mention « Signature <développeur> » : seuls les espaces réservés aux
+  // personnes responsables sont conservés.
   doc.fontSize(9).fillColor('#0f2e4c').font('Helvetica-Bold')
-    .text('Visa du caissier : _________________________          Date : ____________________', margin, y, { width: W });
+    .text(`Visa du caissier : ${cashierName}     Date : ${fmtDocDate(payment.payment_date)}`, margin, y, { width: W });
   y += 15;
-  if (cashierValidated) {
-    doc.fontSize(9).fillColor('#1a1a1a').font('Helvetica-Bold')
-      .text(`Nom du caissier : ${cashierName}`, margin, y, { width: W });
-    y += 16;
-  }
-  // Signature du responsable financier (après validation définitive).
   doc.fontSize(9).fillColor('#0f2e4c').font('Helvetica-Bold')
-    .text('Visa du responsable financier : ________________________          Date : ____________', margin, y, { width: W });
+    .text(`Signature du responsable financier : ${'_'.repeat(30)}     Date : ${financierValidated ? fmtDocDate(payment.payment_date) : '____________'}`, margin, y, { width: W });
   y += 15;
   if (financierValidated && financierName) {
     doc.fontSize(9).fillColor('#1a1a1a').font('Helvetica-Bold')
       .text(`Nom du responsable financier : ${financierName}`, margin, y, { width: W });
     y += 16;
   }
-  doc.fontSize(8).fillColor('#999').font('Helvetica')
-    .text(`Signature ${config.developer} — ${config.appName}`, margin, y, { width: W });
   doc.y = y + 8;
   footer(doc);
   return doc;
@@ -170,6 +184,7 @@ function reportPdf(title, columns, rows, meta) {
   const base = columns.map((c, i) => {
     if (i === 0) return 140;                 // colonne étiquette / reçu
     if (amountIdx.has(i)) return 130;        // colonne montant FCFA
+    if (c.key === 'method') return 110;      // colonne méthode (libellé long)
     return 88;                               // colonne standard
   });
   let total = base.reduce((a, b) => a + b, 0);
@@ -185,17 +200,20 @@ function reportPdf(title, columns, rows, meta) {
   const xs = [margin];
   for (let i = 1; i < columns.length; i++) xs.push(xs[i - 1] + widths[i - 1]);
 
-  // En-tête du tableau (fond bleu, texte blanc).
+  // En-tête du tableau (fond bleu, texte blanc) — hauteur suffisante pour les
+  // libellés longs qui reviennent à la ligne (pas de chevauchement avec les lignes).
   const headerY = doc.y;
-  doc.rect(margin, headerY, W, 16).fillColor('#0f2e4c').fill();
+  doc.rect(margin, headerY, W, 30).fillColor('#0f2e4c').fill();
   doc.fontSize(8).fillColor('#fff').font('Helvetica-Bold');
-  columns.forEach((c, i) => doc.text(c.header, xs[i] + 3, headerY + 4, { width: widths[i] - 6 }));
-  doc.y = headerY + 18;
+  columns.forEach((c, i) => doc.text(c.header, xs[i] + 3, headerY + 4, { width: widths[i] - 6, lineBreak: true }));
+  doc.y = headerY + 32;
   doc.font('Helvetica').fillColor('#222');
   for (const row of rows) {
     if (doc.y > doc.page.height - 70) { doc.addPage(); }
     columns.forEach((c, i) => {
       let val = row[c.key];
+      // Méthode d'enregistrement du versement : libellé lisible de la méthode enregistrée.
+      if (c.key === 'method') val = fmtMethod(val);
       if (amountIdx.has(i)) {
         const num = Number(val);
         val = (Number.isFinite(num) ? num.toLocaleString('fr-FR') : val) + ' ' + config.currency;
@@ -236,7 +254,7 @@ function recusConsolidePdf(payments) {
       ['Véhicule', p.vehicle_registration ? `${p.vehicle_brand || ''} ${p.vehicle_model || ''} — ${p.vehicle_registration}` : '—'],
       ['Unité', p.unit_name || '—'],
       ['Montant', `${Number(p.amount).toLocaleString('fr-FR')} ${config.currency}`],
-      ['Moyen de paiement', (p.payment_method || '').toUpperCase()],
+      ['Méthode d\'enregistrement du versement', fmtMethod(p.payment_method)],
       ['Caissier', p.cashier_name || '—'],
       ['Référence', p.transaction_ref || '—'],
       ['Statut', statusLabel(p.status)],
@@ -247,7 +265,14 @@ function recusConsolidePdf(payments) {
       doc.y += 19;
     }
     doc.y += 8;
-    doc.fontSize(8).fillColor('#999').font('Helvetica').text(`Signature ${config.developer} — ${config.appName}`);
+    // Zones de signature : nom du caissier + date du document automatiques,
+    // zone distincte pour le responsable financier. Pas de mention développeur.
+    doc.fontSize(8).fillColor('#0f2e4c').font('Helvetica-Bold')
+      .text(`Visa du caissier : ${p.cashier_name || '—'}     Date : ${fmtDocDate(p.payment_date)}`, margin, doc.y, { width: W });
+    doc.y += 14;
+    doc.fontSize(8).fillColor('#0f2e4c').font('Helvetica-Bold')
+      .text(`Signature du responsable financier : ${'_'.repeat(30)}     Date : ${fmtDocDate(p.payment_date)}`, margin, doc.y, { width: W });
+    doc.y += 8;
     footer(doc);
   });
   // Le consommateur doit appeler doc.end() après le pipe.

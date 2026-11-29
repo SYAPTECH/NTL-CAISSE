@@ -1,6 +1,25 @@
 const ExcelJS = require('exceljs');
 const config = require('../config');
 
+// Affichage lisible de la méthode d'enregistrement du versement (code → libellé).
+function fmtMethod(m) {
+  const map = {
+    especes: 'Espèces',
+    wave: 'Wave',
+    orange_money: 'Orange Money',
+    autre_mobile: 'Autre Mobile Money',
+  };
+  return map[m] || String(m || '—').replace('_', ' ');
+}
+
+// Format de date lisible (JJ/MM/AAAA) — date réelle du document.
+function fmtDocDate(d) {
+  if (!d) return '—';
+  const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  return String(d);
+}
+
 // Génère un fichier Excel à partir d'un tableau de colonnes + lignes.
 async function buildWorkbook(title, columns, rows) {
   const wb = new ExcelJS.Workbook();
@@ -91,7 +110,6 @@ async function receiptExcel(payment, driver, vehicle, cashier, options = {}) {
   })[payment.status] || payment.status;
   const cashierName = options.cashierName || (cashier && cashier.full_name) || payment.cashier_name || '—';
   const financierName = options.financierName || null;
-  const cashierValidated = !!(options.cashierValidated ?? (payment.status === 'valide_caissier' || payment.status === 'valide' || payment.status === 'en_attente_validation'));
   const financierValidated = !!(options.financierValidated ?? (payment.status === 'valide'));
   const rows = [
     ['REÇU DE VERSEMENT'],
@@ -103,16 +121,15 @@ async function receiptExcel(payment, driver, vehicle, cashier, options = {}) {
     ['Véhicule', vehicle ? `${vehicle.brand} ${vehicle.model} — ${vehicle.registration}` : '—'],
     ['Unité', payment.unit_name || '—'],
     ['Montant', `${Number(payment.amount).toLocaleString('fr-FR')} ${config.currency}`],
-    ['Moyen de paiement', (payment.payment_method || '').toUpperCase()],
+    ['Méthode d\'enregistrement du versement', fmtMethod(payment.payment_method)],
     ['Caissier', cashierName],
     ['Référence de transaction', payment.transaction_ref || '—'],
     ['Statut de validation', statusLabel],
     ['Note du caissier', payment.note || '—'],
     [''],
-    ['Visa du caissier : _______________________        Date : ______________'],
+    ['Visa du caissier : ' + cashierName + '     Date : ' + fmtDocDate(payment.payment_date)],
   ];
-  if (cashierValidated) rows.push(['Nom du caissier : ' + cashierName]);
-  rows.push(['Visa du responsable financier : ____________________    Date : ________']);
+  rows.push(['Signature du responsable financier : ' + '_'.repeat(30) + '     Date : ' + (financierValidated ? fmtDocDate(payment.payment_date) : '____________')]);
   if (financierValidated && financierName) rows.push(['Nom du responsable financier : ' + financierName]);
   rows.forEach((r, i) => {
     const row = ws.getRow(i + 1);
@@ -149,7 +166,7 @@ async function recusConsolideExcel(payments) {
     { header: 'Véhicule', key: 'vehicle_registration', width: 16 },
     { header: 'Unité', key: 'unit_name', width: 18 },
     { header: 'Montant (FCFA)', key: 'amount', width: 15 },
-    { header: 'Moyen', key: 'payment_method', width: 15 },
+    { header: 'Méthode d\'enregistrement du versement', key: 'payment_method', width: 20 },
     { header: 'Caissier', key: 'cashier_name', width: 18 },
     { header: 'Référence', key: 'transaction_ref', width: 18 },
     { header: 'Statut', key: 'status', width: 20 },
@@ -163,7 +180,7 @@ async function recusConsolideExcel(payments) {
     vehicle_registration: p.vehicle_registration || '—',
     unit_name: p.unit_name || '—',
     amount: Number(p.amount),
-    payment_method: p.payment_method,
+    payment_method: fmtMethod(p.payment_method),
     cashier_name: p.cashier_name || '—',
     transaction_ref: p.transaction_ref || '—',
     status: p.status,

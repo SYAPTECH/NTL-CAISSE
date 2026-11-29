@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { api, fmtDate } from '../api.js';
 import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
+import { useAuth } from '../App.jsx';
 
 const emptyForm = { matricule: '', lastName: '', firstName: '', phone: '', unitId: '', vehicleId: '', entryDate: new Date().toISOString().slice(0, 10), dailyTargetAmount: '', observations: '' };
 
 export default function Drivers() {
+  const { user } = useAuth();
+  const isRestricted = user.role_code === 'caissier' || user.role_code === 'responsable_unite';
+  const canManage = user.role_code !== 'caissier' && user.role_code !== 'pdg';
   const [units, setUnits] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const list = useAsync(() => api('GET', '/drivers'), []);
@@ -50,10 +54,12 @@ export default function Drivers() {
   return (
     <div>
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
-      <Card title="Chauffeurs" actions={<button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Ajouter</button>}>
+      <Card title="Chauffeurs" actions={canManage ? <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Ajouter</button> : null}>
         <div className="toolbar">
           <SelectSearch value={filterUnit} onChange={(v) => setFilterUnit(v)} placeholder="Filtrer par unité"
-            options={[{ value: '', label: 'Toutes les unités' }, ...units.map((u) => ({ value: u.id, label: u.name }))]} />
+            options={isRestricted
+              ? units.map((u) => ({ value: u.id, label: u.name }))
+              : [{ value: '', label: 'Toutes les unités' }, ...units.map((u) => ({ value: u.id, label: u.name }))]} />
           <input placeholder="Recherche (matricule, nom, téléphone)" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} />
         </div>
         <Table
@@ -69,9 +75,9 @@ export default function Drivers() {
             { key: 'actions', label: '', render: (d) => (
               <div className="flex">
                 <button className="btn secondary sm" onClick={() => setDetail(d)}>Historique</button>
-                <button className="btn secondary sm" onClick={() => setForm({ ...d, unitId: d.unit_id || '', vehicleId: d.vehicle_id || '', dailyTargetAmount: d.daily_target_amount || '' })}>Modifier</button>
-                <button className="btn secondary sm" onClick={() => toggleStatus(d)}>{d.status === 'actif' ? 'Désactiver' : 'Réactiver'}</button>
-                <button className="btn danger sm" onClick={() => setDelTarget(d)}>Supprimer</button>
+                {canManage && <button className="btn secondary sm" onClick={() => setForm({ ...d, unitId: d.unit_id || '', vehicleId: d.vehicle_id || '', dailyTargetAmount: d.daily_target_amount || '' })}>Modifier</button>}
+                {canManage && <button className="btn secondary sm" onClick={() => toggleStatus(d)}>{d.status === 'actif' ? 'Désactiver' : 'Réactiver'}</button>}
+                {canManage && <button className="btn danger sm" onClick={() => setDelTarget(d)}>Supprimer</button>}
               </div>
             ) },
           ]}

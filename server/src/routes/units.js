@@ -8,11 +8,20 @@ router.use(authenticate);
 
 router.get('/', (req, res) => {
   const db = getDb();
+  // Isolement : un responsable d'unité / un caissier ne voit que sa propre unité.
+  const restricted = req.user.role_code === 'responsable_unite' || req.user.role_code === 'caissier';
+  const args = [];
+  let scopeSql = '';
+  if (restricted) {
+    // Aucune unité rattachée → aucune unité visible.
+    scopeSql = 'WHERE u.id = ?';
+    args.push(req.user.unit_id);
+  }
   const rows = db.prepare(
     `SELECT u.*, (SELECT COUNT(*) FROM drivers d WHERE d.unit_id=u.id) AS driver_count,
             (SELECT COUNT(*) FROM vehicles v WHERE v.unit_id=u.id) AS vehicle_count
-     FROM units u ORDER BY CAST(u.code AS INTEGER), u.id`
-  ).all();
+     FROM units u ${scopeSql} ORDER BY CAST(u.code AS INTEGER), u.id`
+  ).all(...args);
   res.json(rows);
 });
 
