@@ -7,8 +7,8 @@
 # ============================================================
 
 # Version du build (modifiée pour forcer le rebuild/redeploy sur Render).
+# ARG avant le premier FROM : valide, invalide le cache de build Render.
 ARG BUILD_VERSION=1.1.0
-LABEL build.version="${BUILD_VERSION}"
 
 # ---- Étape de build ----
 FROM node:22-bookworm-slim AS build
@@ -31,6 +31,9 @@ RUN cd client && npm run build
 
 # ---- Étape de runtime ----
 FROM node:22-bookworm-slim AS runtime
+# ARG doit être rédéclaré dans un stage pour être utilisable
+ARG BUILD_VERSION=1.1.0
+LABEL build.version="${BUILD_VERSION}"
 WORKDIR /app
 
 # Copier les dépendances (binaire natif better-sqlite3 déjà compilé)
