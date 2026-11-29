@@ -22,5 +22,7 @@ services:
         value: 1h
       - key: REFRESH_EXPIRES_IN
         value: 7d
+      - key: APP_VERSION
+        value: "1.1.0"
     healthCheckPath: /api/health
     autoDeploy: true
