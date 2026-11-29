@@ -5,8 +5,32 @@ const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { audit } = require('../services/businessRules');
 const { createBackup, listBackups, latestBackup, restoreBackup, BACKUP_DIR } = require('../services/backup');
+const { runBackupWithSync } = require('../services/backupSync');
 
 const router = express.Router();
+
+// Sauvegarde synchronisée sur GitHub (cron job Render ou administrateur).
+// Sécurisé par un token partagé (X-Backup-Token) — pas d'authentification JWT
+// nécessaire pour le cron. Placée AVANT authenticate (le cron n'a pas de JWT).
+router.post('/sync', async (req, res) => {
+  const token = req.get('X-Backup-Token');
+  const expected = process.env.BACKUP_CRON_TOKEN || '';
+  if (!expected || token !== expected) {
+    return res.status(401).json({ error: 'Token de sauvegarde invalide' });
+  }
+  const db = getDb();
+  try {
+    const result = await runBackupWithSync(db);
+    audit(null, 'sauvegarde_base_sync', 'backup', null, {
+      file: result.file,
+      github: result.github ? result.github.path : null,
+    });
+    res.status(200).json(result);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.use(authenticate);
 
 // Sauvegarde immédiate (administrateur).
