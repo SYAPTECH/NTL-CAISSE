@@ -21,6 +21,11 @@ function securedRouter(path) {
 
 function createApp() {
   const app = express();
+  // Le service est derrière un reverse proxy (Render). Activer le trust proxy
+  // permet à express-rate-limit d'identifier les utilisateurs par leur IP réelle
+  // (X-Forwarded-For) plutôt que par l'IP du proxy — garantie essentielle pour
+  // un usage multi-utilisateurs simultanés depuis plusieurs appareils.
+  app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: false }));
   app.use(cors());
   app.use(express.json({ limit: '5mb' }));
