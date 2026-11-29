@@ -49,11 +49,16 @@ async function main() {
   const pdg = await login(ACCOUNTS.pdg);
   ok(!!admin && !!c1 && !!c2 && !!fin && !!pdg, 'Connexions tous profils');
 
-  // ---- Récupération d'un chauffeur + véhicule pour les versements ----
+  // ---- Récupération des chauffeurs + véhicules par unité pour les versements ----
+  // (chaque caissier enregistre pour un chauffeur de sa propre unité — isolement)
   const drivers = await get(admin, '/api/drivers');
   const vehicles = await get(admin, '/api/vehicles');
-  const driver = drivers.data[0];
-  const vehicle = vehicles.data[0];
+  const driverU1 = drivers.data.find((d) => d.unit_id === 1);
+  const driverU2 = drivers.data.find((d) => d.unit_id === 2);
+  const vehicleU1 = vehicles.data.find((v) => v.unit_id === 1) || vehicles.data[0];
+  const vehicleU2 = vehicles.data.find((v) => v.unit_id === 2) || vehicles.data[0];
+  const driver = driverU1;
+  const vehicle = vehicleU1;
   ok(!!driver && !!vehicle, 'Chauffeur et véhicule disponibles', driver ? driver.matricule : '');
 
   // ---- 1. Enregistrement concurrent de versements (2 caissiers, N simultanés) ----
@@ -62,9 +67,12 @@ async function main() {
   const start = Date.now();
   const tasks = [];
   for (let i = 0; i < N; i++) {
-    const token = i % 2 === 0 ? c1 : c2;
+    const isC1 = i % 2 === 0;
+    const token = isC1 ? c1 : c2;
+    const drv = isC1 ? driverU1 : driverU2;
+    const veh = isC1 ? vehicleU1 : vehicleU2;
     tasks.push(post(token, '/api/payments', {
-      driverId: driver.id, vehicleId: vehicle.id, amount: 1000 + i,
+      driverId: drv.id, vehicleId: veh.id, amount: 1000 + i,
       paymentMethod: 'especes', paymentDate: new Date().toISOString().slice(0, 10),
       transactionRef: `LOAD-${Date.now()}-${i}`, note: 'test charge',
     }).then((r) => ({ i, r })));
@@ -85,7 +93,9 @@ async function main() {
   const receipts = created.map((p) => p.receipt_number);
   const unique = new Set(receipts);
   ok(unique.size === receipts.length, 'Numéros de reçu uniques (pas de doublons)', `${receipts.length} reçus, ${unique.size} uniques`);
-  const withDriver = created.every((p) => p.driver_id === driver.id && p.driver_matricule === driver.matricule);
+  // Chaque versement doit correspondre à un chauffeur valide (U1 ou U2) avec matricule cohérent.
+  const validDrivers = new Map([[driverU1.id, driverU1.matricule], [driverU2.id, driverU2.matricule]]);
+  const withDriver = created.every((p) => validDrivers.has(p.driver_id) && validDrivers.get(p.driver_id) === p.driver_matricule);
   ok(withDriver, 'Relations chauffeur/véhicule respectées dans la base');
 
   // ---- 3. Double validation en boucle (caissier + financier) ----

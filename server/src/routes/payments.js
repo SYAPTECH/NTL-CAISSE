@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const multer = require('multer');
 const path = require('path');
@@ -254,7 +255,9 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
 
     // Atomicité : génération du reçu + versement + mouvement de caisse.
     const receiptNumber = nextReceiptNumber(db, pDate);
-    const ref = `PAY-${pDate.replace(/-/g, '')}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    // payment_ref unique : combinaison horodatage + suffixe aléatoire (anti-collision
+    // en conditions multi-utilisateurs simultanés dans la même milliseconde).
+    const ref = `PAY-${pDate.replace(/-/g, '')}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const info = db.prepare(
       `INSERT INTO payments (payment_ref, receipt_number, payment_date, payment_time, driver_id, vehicle_id,
         unit_id, amount, payment_method, cashier_id, transaction_ref, note, receipt_path, status, cash_session_id, client_ref)
@@ -492,7 +495,7 @@ router.post('/sync', requireRole('caissier'), (req, res) => {
             unit_id, amount, payment_method, cashier_id, note, status, client_ref, synced_at)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,'enregistre',?,?)`
         ).run(
-          `PAY-OFF-${Date.now().toString(36).toUpperCase()}`,
+          `PAY-OFF-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
           receiptNumber,
           item.payment_date || now.slice(0, 10),
           item.payment_time || now.slice(11, 19),
