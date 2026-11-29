@@ -61,6 +61,7 @@ function createApp() {
     ok: true,
     app: config.appName,
     developer: config.developer,
+    version: '1.1.0',
     startedAt: SERVICE_STARTED_AT,
     uptimeSeconds: Math.floor(process.uptime()),
   }));
