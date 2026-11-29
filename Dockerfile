@@ -35,6 +35,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/client/dist ./client/dist
 COPY package.json ./
 COPY server ./server
+COPY scripts ./scripts
 COPY entrypoint-render.sh ./entrypoint-render.sh
 RUN chmod +x entrypoint-render.sh
 

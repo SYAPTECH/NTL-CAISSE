@@ -32,4 +32,11 @@ node -e "
 " 2>/dev/null || node server/src/seed/seed.js
 
 echo "[ntl-caisse] Base prête. Démarrage du serveur sur le port ${PORT}..."
+
+# Restauration automatique de la base depuis la sauvegarde GitHub après un
+# redéploiement (le disque Render gratuit est éphèmere). Si la base contient
+# déjà des versements, le script ne fait rien. Sinon, il récupère la dernière
+# sauvegarde .db sur la branche « backups » et restaure la base.
+node scripts/restore-from-github.js || true
+
 exec node server/src/index.js
