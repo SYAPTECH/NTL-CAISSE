@@ -6,6 +6,10 @@
 # frontend statique (client/dist) en un processus.
 # ============================================================
 
+# Version du build (modifiée pour forcer le rebuild/redeploy sur Render).
+ARG BUILD_VERSION=1.1.0
+LABEL build.version="${BUILD_VERSION}"
+
 # ---- Étape de build ----
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
