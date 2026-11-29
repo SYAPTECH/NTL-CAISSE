@@ -43,11 +43,14 @@ function baseDocument() {
   if (logo) {
     doc.image(logo, margin, 32, { width: 92, height: 54 });
   }
-  // Bloc identité en haut à droite.
+  // Bloc identité :
+  //  - Ligne du haut : titre « NTL GESTION CAISSE » à droite (ne chevauche pas le logo).
+  //  - « NDAW TRANSPORTS LOGISTIQUE » juste à côté du logo, sur la ligne suivante
+  //    (en dessous de la ligne du haut), aligné à gauche — pas de chevauchement.
   doc.fontSize(13).fillColor('#0f2e4c').font('Helvetica-Bold')
-    .text(config.company, margin + W - 185, 32, { align: 'right', width: 185 });
-  doc.fontSize(9).font('Helvetica').fillColor('#555')
-    .text(config.appName, margin + W - 185, 54, { align: 'right', width: 185 });
+    .text(config.appName, margin + W - 185, 32, { align: 'right', width: 185 });
+  doc.fontSize(11).fillColor('#0f2e4c').font('Helvetica-Bold')
+    .text(config.company, margin + 100, 60, { align: 'left', width: W - 285 });
   // Séparateur horizontal sous l'en-tête.
   doc.moveTo(margin, 96).lineTo(margin + W, 96).strokeColor('#0f2e4c').lineWidth(1.2).stroke();
   // Devise officielle sous le séparateur, centrée.
@@ -71,10 +74,16 @@ function footer(doc) {
 }
 
 // Reçu de versement (compact — toujours sur une seule page).
-function receiptPdf(payment, driver, vehicle, cashier) {
+// options : { cashierName, financierName, cashierValidated, financierValidated }
+// Les signatures apparaissent automatiquement après chaque validation correspondante.
+function receiptPdf(payment, driver, vehicle, cashier, options = {}) {
   const doc = baseDocument();
   const margin = 45;
   const W = doc.page.width - margin * 2;
+  const cashierName = options.cashierName || (cashier && cashier.full_name) || payment.cashier_name || '—';
+  const financierName = options.financierName || null;
+  const cashierValidated = !!(options.cashierValidated ?? (payment.status === 'valide_caissier' || payment.status === 'valide' || payment.status === 'en_attente_validation'));
+  const financierValidated = !!(options.financierValidated ?? (payment.status === 'valide'));
   // Position locale explicite (pdfkit avance doc.y lui-même — on ne l'utilise pas).
   let y = 128;
   doc.fontSize(14).fillColor('#0f2e4c').font('Helvetica-Bold')
@@ -108,10 +117,26 @@ function receiptPdf(payment, driver, vehicle, cashier) {
   y += 12;
   doc.fontSize(9).fillColor('#555').font('Helvetica')
     .text(`Note du caissier : ${payment.note || '—'}`, margin, y, { width: W });
-  y += 18;
-  doc.fontSize(9).fillColor('#888').font('Helvetica')
+  y += 20;
+  // Signatures : chaque validation fait apparaître le nom du validateur sous sa signature.
+  // Signature du caissier (après sa validation / premier visa).
+  doc.fontSize(9).fillColor('#0f2e4c').font('Helvetica-Bold')
     .text('Visa du caissier : _________________________          Date : ____________________', margin, y, { width: W });
-  y += 16;
+  y += 15;
+  if (cashierValidated) {
+    doc.fontSize(9).fillColor('#1a1a1a').font('Helvetica-Bold')
+      .text(`Nom du caissier : ${cashierName}`, margin, y, { width: W });
+    y += 16;
+  }
+  // Signature du responsable financier (après validation définitive).
+  doc.fontSize(9).fillColor('#0f2e4c').font('Helvetica-Bold')
+    .text('Visa du responsable financier : ________________________          Date : ____________', margin, y, { width: W });
+  y += 15;
+  if (financierValidated && financierName) {
+    doc.fontSize(9).fillColor('#1a1a1a').font('Helvetica-Bold')
+      .text(`Nom du responsable financier : ${financierName}`, margin, y, { width: W });
+    y += 16;
+  }
   doc.fontSize(8).fillColor('#999').font('Helvetica')
     .text(`Signature ${config.developer} — ${config.appName}`, margin, y, { width: W });
   doc.y = y + 8;
@@ -131,26 +156,57 @@ function reportPdf(title, columns, rows, meta) {
     doc.y += 8;
   }
   doc.y += 4;
+
+  // Identifie les colonnes de montant (header contenant « FCFA » ou key « amount »).
+  const amountIdx = new Set();
+  columns.forEach((c, i) => {
+    if ((c.header || '').includes('FCFA') || c.key === 'amount') amountIdx.add(i);
+  });
+
+  // Calcul des largeurs : chaque colonne reçoit une largeur de base, puis on
+  // normalise pour que la somme fasse exactement W (pas de débordement ni de
+  // coupe de texte). Les colonnes de montant reçoivent une largeur minimale
+  // suffisante pour afficher les montants élevés en FCFA.
+  const base = columns.map((c, i) => {
+    if (i === 0) return 140;                 // colonne étiquette / reçu
+    if (amountIdx.has(i)) return 130;        // colonne montant FCFA
+    return 88;                               // colonne standard
+  });
+  let total = base.reduce((a, b) => a + b, 0);
+  if (total > W) {
+    const scale = W / total;
+    base.forEach((w, i) => { base[i] = Math.max(46, w * scale); });
+    total = base.reduce((a, b) => a + b, 0);
+  }
+  // Ajuste la dernière colonne pour utiliser exactement W (évite l'espace mort).
+  base[base.length - 1] += W - total;
+  const widths = base;
+
   const xs = [margin];
-  const widths = columns.map((c, i) => (i === 0 ? 150 : Math.min(110, W / columns.length)));
   for (let i = 1; i < columns.length; i++) xs.push(xs[i - 1] + widths[i - 1]);
 
   // En-tête du tableau (fond bleu, texte blanc).
   const headerY = doc.y;
   doc.rect(margin, headerY, W, 16).fillColor('#0f2e4c').fill();
   doc.fontSize(8).fillColor('#fff').font('Helvetica-Bold');
-  columns.forEach((c, i) => doc.text(c, xs[i] + 3, headerY + 4, { width: widths[i] - 6 }));
+  columns.forEach((c, i) => doc.text(c.header, xs[i] + 3, headerY + 4, { width: widths[i] - 6 }));
   doc.y = headerY + 18;
   doc.font('Helvetica').fillColor('#222');
   for (const row of rows) {
     if (doc.y > doc.page.height - 70) { doc.addPage(); }
-    columns.forEach((c, i) => doc.text(String(row[c] ?? ''), xs[i] + 3, doc.y, { width: widths[i] - 6 }));
+    columns.forEach((c, i) => {
+      let val = row[c.key];
+      if (amountIdx.has(i)) {
+        const num = Number(val);
+        val = (Number.isFinite(num) ? num.toLocaleString('fr-FR') : val) + ' ' + config.currency;
+      }
+      doc.text(String(val ?? ''), xs[i] + 3, doc.y, { width: widths[i] - 6 });
+    });
     doc.y += 13;
   }
   footer(doc);
   return doc;
 }
-
 // PDF consolidé : plusieurs reçus dans un seul document (génération massive).
 function recusConsolidePdf(payments) {
   const doc = baseDocument();

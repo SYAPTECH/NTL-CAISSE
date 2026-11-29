@@ -23,12 +23,27 @@ async function buildWorkbook(title, columns, rows) {
     oddFooter: `&L${config.address} &RCONTACT : ${config.phone}&C&8${config.appName}`,
   };
   const colStart = 1;
-  const cols = columns.map((c, i) => ({ header: c.header, key: c.key, width: c.width || 18 }));
+  // Détecte les colonnes de montant (header contenant « FCFA » ou key « amount »).
+  const isAmount = (c) => (c.header || '').includes('FCFA') || c.key === 'amount';
+  const cols = columns.map((c) => {
+    const amount = isAmount(c);
+    return {
+      header: c.header,
+      key: c.key,
+      // Largeur suffisante pour afficher les montants élevés en FCFA sans coupe.
+      width: amount ? Math.max(c.width || 15, 20) : (c.width || 18),
+      amount,
+    };
+  });
   cols.forEach((c, i) => {
     ws.getColumn(colStart + i).width = c.width;
     ws.getColumn(colStart + i).font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
     ws.getColumn(colStart + i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F2E4C' } };
     ws.getColumn(colStart + i).alignment = { horizontal: 'center', vertical: 'middle' };
+    // Format de nombre pour les montants : pas de notation scientifique, séparateur FR.
+    if (c.amount) {
+      ws.getColumn(colStart + i).numFmt = '#,##0';
+    }
   });
   const headerRowNum = 3;
   ws.getRow(headerRowNum).height = 18;
@@ -42,9 +57,14 @@ async function buildWorkbook(title, columns, rows) {
     xr.height = 15;
     for (let i = 0; i < cols.length; i++) {
       const cell = xr.getCell(colStart + i);
-      cell.value = row[cols[i].key];
+      const val = row[cols[i].key];
+      cell.value = val;
       cell.font = { size: 10 };
       cell.alignment = { vertical: 'middle' };
+      // Format nombre pour les montants (conserver la valeur numérique).
+      if (cols[i].amount && val !== null && val !== undefined && val !== '') {
+        cell.numFmt = '#,##0';
+      }
     }
   }
   ws.autoFilter = { from: { row: headerRowNum, column: colStart }, to: { row: headerRowNum, column: colStart + columns.length - 1 } };
@@ -57,7 +77,8 @@ async function workbookBuffer(wb) {
 }
 
 // Reçu de versement en Excel (logo/identité via buildWorkbook).
-async function receiptExcel(payment, driver, vehicle, cashier) {
+// options : { cashierName, financierName, cashierValidated, financierValidated }
+async function receiptExcel(payment, driver, vehicle, cashier, options = {}) {
   const config = require('../config');
   const wb = new ExcelJS.Workbook();
   wb.creator = `${config.developer} — ${config.appName}`;
@@ -68,6 +89,10 @@ async function receiptExcel(payment, driver, vehicle, cashier) {
     valide_caissier: 'PREMIÈRE VALIDATION — EN ATTENTE', rejete: 'REJETÉ',
     annule: 'ANNULÉ', enregistre: 'ENREGISTRÉ',
   })[payment.status] || payment.status;
+  const cashierName = options.cashierName || (cashier && cashier.full_name) || payment.cashier_name || '—';
+  const financierName = options.financierName || null;
+  const cashierValidated = !!(options.cashierValidated ?? (payment.status === 'valide_caissier' || payment.status === 'valide' || payment.status === 'en_attente_validation'));
+  const financierValidated = !!(options.financierValidated ?? (payment.status === 'valide'));
   const rows = [
     ['REÇU DE VERSEMENT'],
     [config.devise],
@@ -79,11 +104,16 @@ async function receiptExcel(payment, driver, vehicle, cashier) {
     ['Unité', payment.unit_name || '—'],
     ['Montant', `${Number(payment.amount).toLocaleString('fr-FR')} ${config.currency}`],
     ['Moyen de paiement', (payment.payment_method || '').toUpperCase()],
-    ['Caissier', cashier ? cashier.full_name : payment.cashier_name || '—'],
+    ['Caissier', cashierName],
     ['Référence de transaction', payment.transaction_ref || '—'],
     ['Statut de validation', statusLabel],
     ['Note du caissier', payment.note || '—'],
+    [''],
+    ['Visa du caissier : _______________________        Date : ______________'],
   ];
+  if (cashierValidated) rows.push(['Nom du caissier : ' + cashierName]);
+  rows.push(['Visa du responsable financier : ____________________    Date : ________']);
+  if (financierValidated && financierName) rows.push(['Nom du responsable financier : ' + financierName]);
   rows.forEach((r, i) => {
     const row = ws.getRow(i + 1);
     if (i === 0) { row.font = { bold: true, size: 14, color: { argb: 'FF0F2E4C' } }; row.alignment = { horizontal: 'center' }; }
@@ -91,6 +121,9 @@ async function receiptExcel(payment, driver, vehicle, cashier) {
       row.getCell(1).value = r[0];
       row.getCell(1).font = { bold: true };
       row.getCell(2).value = r[1];
+    } else if (r.length === 1) {
+      // Lignes à une case (titre, devise, signatures, noms) : écrite en colonne 1.
+      row.getCell(1).value = r[0];
     }
     row.getCell(1).alignment = { vertical: 'middle' };
     row.getCell(2).alignment = { vertical: 'middle' };

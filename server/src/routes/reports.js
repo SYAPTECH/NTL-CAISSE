@@ -296,7 +296,7 @@ router.get('/:type/pdf', (req, res) => {
   const db = getDb();
   const [a, b] = periodParams(req, req.params.type);
   const rows = db.prepare(`${def.query} ${def.scope} ${scopeForUser(req)}`).all(...bindArgs(`${def.query} ${def.scope} ${scopeForUser(req)}`, [a, b]));
-  const doc = reportPdf(def.title, def.columns.map((c) => c.header), rows,
+  const doc = reportPdf(def.title, def.columns, rows,
     `Période : ${a}${b !== a ? ' → ' + b : ''} — Généré le ${new Date().toISOString().slice(0, 10)}`);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="rapport-${req.params.type}.pdf"`);

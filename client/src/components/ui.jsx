@@ -45,14 +45,17 @@ export function Badge({ status }) {
     nouvelle: ['red', 'NOUVELLE'],
     consultee: ['blue', 'CONSULTÉE'],
     traitee: ['green', 'TRAITÉE'],
+    archivee: ['gray', 'ARCHIVÉE'],
   };
   const [color, label] = map[status] || ['gray', (status || '—').toUpperCase()];
   return <span className={'badge ' + color}>{label}</span>;
 }
 
 export function Modal({ title, onClose, children, footer }) {
+  // La fenêtre reste ouverte au clic extérieur : elle ne se ferme qu'à
+  // la validation ou à l'annulation volontaire (bouton × ou bouton annuler).
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <header>
           <h3>{title}</h3>

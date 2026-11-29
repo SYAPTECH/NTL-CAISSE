@@ -522,10 +522,25 @@ router.get('/:id/receipt', async (req, res) => {
   const vehicle = p.vehicle_registration ? { brand: p.vehicle_brand, model: p.vehicle_model, registration: p.vehicle_registration } : null;
   const cashier = { full_name: p.cashier_name };
 
+  // Récupération des validations (noms des valideurs) pour les signatures de la facture.
+  const validations = db.prepare(
+    `SELECT v.step, v.validated_at, u.full_name AS validated_by_name
+     FROM payment_validations v LEFT JOIN users u ON u.id=v.validated_by
+     WHERE v.payment_id=? ORDER BY v.id`
+  ).all(p.id);
+  const firstValid = validations.find((v) => v.step === 'premiere');
+  const secondValid = validations.find((v) => v.step === 'deuxieme');
+  const signatureOptions = {
+    cashierName: p.cashier_name || cashier.full_name,
+    financierName: secondValid && secondValid.validated_by_name ? secondValid.validated_by_name : null,
+    cashierValidated: !!firstValid || p.status === 'valide' || p.status === 'valide_caissier' || p.status === 'en_attente_validation',
+    financierValidated: p.status === 'valide',
+  };
+
   // Format Excel (reçu professionnel avec identité NTL / NDAW TRANSPORTS LOGISTIQUE).
   if (req.query.format === 'xlsx') {
     const { receiptExcel, workbookBuffer } = require('../services/excel');
-    const wb = await receiptExcel(p, driver, vehicle, cashier);
+    const wb = await receiptExcel(p, driver, vehicle, cashier, signatureOptions);
     const buf = await workbookBuffer(wb);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `inline; filename="recu-${p.receipt_number}.xlsx"`);
@@ -534,7 +549,7 @@ router.get('/:id/receipt', async (req, res) => {
 
   // Format PDF par défaut.
   const { receiptPdf } = require('../services/pdf');
-  const doc = receiptPdf(p, driver, vehicle, cashier);
+  const doc = receiptPdf(p, driver, vehicle, cashier, signatureOptions);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="recu-${p.receipt_number}.pdf"`);
   doc.pipe(res);

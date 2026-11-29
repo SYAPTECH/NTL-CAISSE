@@ -1,5 +1,6 @@
 const express = require('express');
 const { getDb } = require('../db/database');
+const { genererMatricule } = require('../services/identifiants');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { audit } = require('../services/businessRules');
 
@@ -59,19 +60,23 @@ router.get('/:id', (req, res) => {
 // Création d'un chauffeur
 router.post('/', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
   const { matricule, lastName, firstName, phone, unitId, vehicleId, entryDate, dailyTargetAmount, observations } = req.body || {};
-  if (!matricule || !lastName || !firstName || !entryDate) {
-    return res.status(400).json({ error: 'Matricule, nom, prénom et date d\'entrée obligatoires' });
+  if (!lastName || !firstName || !entryDate) {
+    return res.status(400).json({ error: 'Nom, prénom et date d\'entrée obligatoires' });
   }
+  // Attribution automatique d'un matricule unique si l'utilisateur ne fournit pas de matricule.
+  const db = getDb();
+  const matriculeFinal = matricule && String(matricule).trim()
+    ? matricule
+    : genererMatricule(db);
   // Un responsable d'unité ne peut créer que pour sa propre unité.
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
-  const db = getDb();
   try {
     const info = db.prepare(
       `INSERT INTO drivers (matricule, last_name, first_name, phone, unit_id, vehicle_id, entry_date, daily_target_amount, observations)
        VALUES (?,?,?,?,?,?,?,?,?)`
-    ).run(matricule, lastName, firstName, phone || null, unitId || null, vehicleId || null,
+    ).run(matriculeFinal, lastName, firstName, phone || null, unitId || null, vehicleId || null,
       entryDate, dailyTargetAmount || 0, observations || null);
     // Si un véhicule est attribué, création de l'affectation historique.
     if (vehicleId) {

@@ -1,5 +1,6 @@
 const express = require('express');
 const { getDb } = require('../db/database');
+const { genererIdentifiantVehicule } = require('../services/identifiants');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { audit } = require('../services/businessRules');
 
@@ -69,8 +70,8 @@ router.get('/:id', (req, res) => {
 
 router.post('/', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
   const { vehicleIdentifier, registration, brand, model, type, unitId, dailyTargetAmount, observations } = req.body || {};
-  if (!vehicleIdentifier || !registration || !brand || !model) {
-    return res.status(400).json({ error: 'Identifiant, immatriculation, marque et modèle obligatoires' });
+  if (!registration || !brand || !model) {
+    return res.status(400).json({ error: 'Immatriculation, marque et modèle obligatoires' });
   }
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
@@ -80,11 +81,15 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
     return res.status(400).json({ error: 'Type de véhicule invalide. Valeurs autorisées : ' + TYPES_AUTORISES.join(', ') });
   }
   const db = getDb();
+  // Attribution automatique d'un identifiant unique si l'utilisateur ne fournit pas d'identifiant.
+  const identifierFinal = vehicleIdentifier && String(vehicleIdentifier).trim()
+    ? vehicleIdentifier
+    : genererIdentifiantVehicule(db);
   try {
     const info = db.prepare(
       `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
        VALUES (?,?,?,?,?,?,?,?)`
-    ).run(vehicleIdentifier, registration, brand, model, typeVal,
+    ).run(identifierFinal, registration, brand, model, typeVal,
       unitId || null, dailyTargetAmount || 0, observations || null);
     audit(req.user, 'creation_vehicule', 'vehicle', info.lastInsertRowid, { registration });
     res.status(201).json({ id: info.lastInsertRowid });

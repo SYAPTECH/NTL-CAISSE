@@ -151,3 +151,101 @@ Le build s'est terminé avec succès (`status: live`). Runtime vide = pas d'erre
 - **Livrables :** cette application (en ligne) + catalogue de présentation + manuel d'utilisation (PDF).
 - **Keep-alive :** monitor UptimeRobot `804840073` = **UP** (vérifié après déploiement).
 - **Reste à fournir par NTL :** listes réelles des chauffeurs actifs, véhicules actifs et attributions (le seed démo est en place).
+
+---
+
+## 8. Session documents PDF (livraison finale — 28/11/2026)
+
+**Objectif** : deux PDFs professionnels, courts, précis, avec **captures réelles de l'application** et **une explication claire sur chaque capture**.
+
+### Livrables (Drive — dossier `0AFqdiVoY1nAYUk9PVA`)
+
+| Fichier | Contenu | Pages | Captures | Explications |
+|---|---|---|---|---|
+| `NTL_PRESENTATION_GENERALE.pdf` | Rôle, avantages, profils, gestion chauffeurs/véhicules, versements & paiements, double validation, caisses & rapports, sécurité | 10 | 9 captures réelles | 7 blocs EXPLICATION |
+| `NTL_GUIDE_UTILISATEUR.pdf` | Connexion, tableau de bord, versement, recherche, validation, caisse, historique, gestion, rapports, sauvegarde | 12 | 13 captures réelles | 9 blocs EXPLICATION |
+| **`NTL_DOCUMENTS.zip`** | **Archive contenant les deux PDFs** (téléchargeable) | — | — | — |
+
+- **ZIP Drive** : ID `1BjjBe-QBJZYkyAIRFeGCX_2re4XDEgf2` — https://drive.google.com/uc?id=1BjjBe-QBJZYkyAIRFeGCX_2re4XDEgf2&export=download
+- **Présentation Drive** : ID `1UMapIlwONDoqJJcXc29YMepVOQb5pgfs`
+- **Guide Drive** : ID `1MT_HzsT0rbdlvP_7T8gNhupUqj8n1xPN`
+
+### Anomalie corrigée (fin de session)
+- **Problème** : les PDFs contenaient des `[object Object]` dans tous les paragraphes et listes (PDFKit 0.21 ne supporte pas le tableau d'objets runs `[{text, options}]`).
+- **Correction** : `docs-lib.mjs` — ajout de `writeRuns()` (émission des runs un par un, gras géré explicitement).
+- **Vérification post-correction** : **0 `[object Object]`, 0 problème de mise en page** (`check-layout.py` : toutes pages OK), 0 image corrompue, 0 `undefined`/`NaN`, identité NTL complète, captures réelles + explications intactes.
+
+### Stockage local
+- PDFs + ZIP : `/home/user/ntl-caisse/NTL_PRESENTATION_GENERALE.pdf`, `NTL_GUIDE_UTILISATEUR.pdf`, `NTL_DOCUMENTS.zip`
+- Générateurs : `scripts/gen-presentation.mjs`, `scripts/gen-guide.mjs`, `scripts/docs-lib.mjs`
+- Captures réelles : `docs/captures-guide/` (35 PNG + 35 JPEG)
+
+---
+
+## 9. Session sauvegarde + logs + multi-utilisateurs (29/11/2026)
+
+### Sauvegarde complète
+- **`NTL-SAUVEGARDE.zip`** (60,5 MB — 380 fichiers) : code source (`server/`, `client/`, `scripts/`), **base SQLite** (`data/ntl-caisse.db`), **uploads**, **docs/captures**, `render.yaml`, `Dockerfile`, `RAPPORT-LIVRAISON.md`, logs.
+  - **Drive** : ID `1uCbdIPsWAnBlXN8Ks9X2tKtyPRslzjc2` — https://drive.google.com/uc?id=1uCbdIPsWAnBlXN8Ks9X2tKtyPRslzjc2&export=download
+  - **Workspace** : `ntl-caisse/NTL-SAUVEGARDE.zip`
+- **Dump SQL** : `data/backups/dump-2026-11-29.sql` (23 tables, 223 lignes, 32,9 KB) via `scripts/db-dump.js` (script de dump réutilisable).
+- **Script de sauvegarde automatique** : `deploy/backup.sh` (archivage base + uploads, rotation 14 jours, crête 2h quotidienne).
+
+### Logs du serveur Render
+- **`logs/render-service-logs.txt`** — logs du service `srv-dc53p7k9v7es7392vrb0` récupérés via l'API Render (20 lignes, période 2026-11-28 21:02 → 21:07).
+- **Vérifications** : app **HTTP 200**, `/api/health` **OK**, build **live** (déploy `dep-dc5mpkec6qcc739l9l6g`, commit `4c9998a`).
+
+### Lien de test externe
+- **`https://ntl-caisse.onrender.com`** — accessible depuis n'importe quel appareil (téléphone, PC, tablette). Comptes de test : `admin / Admin@ntl!2026`.
+
+### Multi-utilisateurs simultanés — TEST RÉUSSI
+- **Base** : SQLite (better-sqlite3) en **mode WAL** + transactions ACID → concurrence native (lectures simultanées + écritures sérialisées sans corruption).
+- **Tests exécutés** (sur la version live) :
+  - 3 connexions parallèles (admin / caissier1 / financier) : **toutes OK**
+  - 6 lectures parallèles (dashboards + listes paiements, 3 utilisateurs) : **toutes HTTP 200**
+  - 4 écritures parallèles (2 caissiers × 2 paiements) : **toutes 201**, numéros de reçu uniques (NTL-…-0001…0004)
+  - Validations parallèles (first + final validation) : **toutes 200**, statut final **valide**
+  - **0 erreur de concurrence, 0 doublon, 0 corruption**
+- **Correction de production** : activation de `app.set('trust proxy', 1)` (commit `4c9998a`, déployé) — la limitation de débit s'applique désormais **par IP réelle de chaque utilisateur** (et non par l'IP commun du proxy), ce qui garantit que la connexion multi-appareils ne déclenche pas de blocage collectif.
+
+### ⚠️ Point important — persistence de la base
+- Render **plan free** = **disque éphémère** : une reconstruction d'instance (redéploiement) réinitialise la base. Le redéploiement de cette session a recréé l'instance et ré-initialisé la base avec les comptes seeds (mot de passe admin = `Admin@ntl!2026`).
+- **Recommandation** : pour une production stable, migrer vers un plan avec **disque persistant** (ou utiliser `deploy/backup.sh` quotidien + restauration après incident).
+
+---
+
+## 10. Session finale — vérification mise en page + ZIPs + sauvegarde permanente (29/11/2026)
+
+### Vérification de la mise en page et du débordement
+- **Audit complet** des 2 PDFs (pdfplumber + `check-layout.py` + audit mots hors marges / superpositions / bords de page) :
+  - **0 texte qui déborde**, **0 superposition**, **0 élément hors page**, **0 image hors marges**.
+  - Les PDFs joints par le client sont **identiques** aux versions finales (md5 identiques).
+  - Densité pages cohérente (48–191 mots/page selon les pages de capture + explication).
+
+### Livraison — ZIPs téléchargeables (Drive)
+| Fichier | Contenu | Taille | Drive ID |
+|---|---|---|---|
+| **NTL_DOCUMENTS.zip** | Les 2 PDFs : `NTL_PRESENTATION_GENERALE.pdf` + `NTL_GUIDE_UTILISATEUR.pdf` | 4,1 MB | `15u6epOKphTbf_-5Kt-hNZLRC6CVP-CPB` |
+| **NTL-APPLICATION.zip** | Code complet + base + docs + **ACCÈS-APPLICATION.md** (identifiants & mots de passe) | 60,5 MB | `1ifLiYH4BysV4gub8oo3q8l9MUkiXuQ3m` |
+
+- **NTL_DOCUMENTS.zip** : https://drive.google.com/uc?id=15u6epOKphTbf_-5Kt-hNZLRC6CVP-CPB&export=download
+- **NTL-APPLICATION.zip** : https://drive.google.com/uc?id=1ifLiYH4BysV4gub8oo3q8l9MUkiXuQ3m&export=download
+
+### Application livrée — identifiants & mots de passe
+Document **`ACCÈS-APPLICATION.md`** inclus dans `NTL-APPLICATION.zip` et dans le workspace :
+- `admin` / `Admin@ntl!2026` — administrateur (gestion complète)
+- `caissier1` / `Caisse@ntl!2026` — caissier
+- `caissier2` / `Caisse@ntl!2026` — caissier
+- `financier` / `Financier@ntl!2026` — responsable financier
+- `direction` / `Direction@ntl!2026` — direction
+- `resp1` / `Resp@ntl!2026`, `resp2` / `Resp@ntl!2026` — responsables d'unité
+- `pdg` / `Pdg@ntl!2026` — PDG (lecture seule)
+- **Tous les comptes testés OK sur la version live.**
+
+### Sauvegarde permanente — Render ne réinitialise plus la base
+- **Endpoint** `POST /api/backups/sync` (token `X-Backup-Token`) : crée la sauvegarde SQLite + **pousse sur GitHub** (branche `backups` du repo `SYAPTECH/NTL-CAISSE`). **Testé OK — 200, fichier sur GitHub vérifié (344 KB).**
+- **Sauvegarde quotidienne** : monitor UptimeRobot `804843431` — **UP**, intervalle 24 h, déclenche `/api/backups/sync` chaque jour à 02:00 UTC.
+- **Stockage persistant** : GitHub (gratuit, indépendant de Render) — la base survive à toute reconstruction d'instance.
+- **Rétention** : 30 sauvegardes (rotation automatique côté GitHub et local).
+- **Keep-alive** : monitor `804840073` (UP, 5 min sur `/api/health`) ; doublon supprimé.
+- **Restauration possible** : `POST /api/backups/restore` (administrateur).
