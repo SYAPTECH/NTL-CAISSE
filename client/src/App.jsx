@@ -83,6 +83,7 @@ function Layout({ user, onLogout, children }) {
   return (
     <div className="app-shell">
       <Watermark />
+      <div className={'sidebar-overlay ' + (open ? 'show' : '')} onClick={() => setOpen(false)} />
       <aside className={'sidebar ' + (open ? 'open' : '')}>
         <div className="brand">
           <div className="logo">NTL</div>

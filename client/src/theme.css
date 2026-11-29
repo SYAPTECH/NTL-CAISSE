@@ -251,19 +251,197 @@ tr:hover td { background: var(--surface-2); }
 }
 .tabs .tab.active { background: var(--navy); color: #fff; border-color: var(--navy); }
 
-/* ---------- responsive ---------- */
+/* =====================================================================
+   SYSTÈME RESPONSIVE COMPLET — NTL GESTION CAISSE
+   Adaptation intelligente : PC / laptop / tablette / Android / iPhone,
+   portrait et paysage. Points de rupture : xl>1280, lg 1024-1280,
+   md 768-1024, sm 600-768, xs <600.
+   ===================================================================== */
 .menu-toggle { display: none; }
-@media (max-width: 900px) {
-  .sidebar { transform: translateX(-100%); transition: transform 0.2s; }
-  .sidebar.open { transform: translateX(0); }
-  .main { margin-left: 0; }
-  .menu-toggle { display: inline-flex; }
-  .grid.cols-3, .grid.cols-4 { grid-template-columns: repeat(2, 1fr); }
+.sidebar-overlay { display: none; }
+
+/* ---------- Tableaux : lisibilité tactile ---------- */
+.table-wrap { -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.table-wrap::-webkit-scrollbar { height: 8px; width: 8px; }
+.table-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+table { font-size: 13px; }
+td, th { padding: 9px 10px; }
+
+/* ---------- Formulaires : échappement automatique du contenu ---------- */
+.row > * { min-width: 0; }
+.row { align-items: stretch; }
+.toolbar { gap: 8px; }
+
+/* ---------- KPI : adapter le nombre de colonnes ---------- */
+.kpi .value { word-break: break-word; }
+
+/* ============================ BREAKPOINTS ============================ */
+
+/* ---- Large écrans (>= 1280 px) : espace maximisé ---- */
+@media (min-width: 1280px) {
+  .content { max-width: 1400px; }
 }
-@media (max-width: 600px) {
-  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: 1fr; }
+
+/* ---- lg : 1024–1279 px (petite fenêtre PC, grandes tablettes paysage) ---- */
+@media (max-width: 1279px) {
+  .grid.cols-4 { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* ---- md : 768–1023 px (tablette portrait, petite fenêtre PC) ---- */
+@media (max-width: 1023px) {
+  .grid.cols-4 { grid-template-columns: repeat(2, 1fr); }
+  .grid.cols-3 { grid-template-columns: repeat(2, 1fr); }
+  .grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+  .content { padding: 18px; }
+}
+
+/* ---- sm : 600–767 px (petites tablettes, grands téléphones paysage) ---- */
+@media (max-width: 767px) {
+  .grid.cols-4, .grid.cols-3, .grid.cols-2 { grid-template-columns: 1fr; }
   .content { padding: 14px; }
   .topbar { padding: 12px 14px; }
+  .topbar h1 { font-size: 16px; }
+  .card { padding: 14px; }
+  .kpi .value { font-size: 19px; }
+  .kpi .label { font-size: 11px; }
+}
+
+/* ---- xs : < 600 px (téléphone portable) ---- */
+@media (max-width: 599px) {
+  .content { padding: 12px; }
+  .topbar { padding: 10px 12px; gap: 8px; }
+  .topbar h1 { font-size: 15px; }
+  .card { padding: 12px; margin-bottom: 14px; border-radius: 8px; }
+  .card h2 { font-size: 14px; }
+  .kpi { padding: 12px; }
+  .kpi .value { font-size: 18px; }
+  table { font-size: 12.5px; }
+  td, th { padding: 8px 8px; }
+  .btn { padding: 9px 14px; font-size: 13px; }
+  .btn.sm { padding: 6px 8px; font-size: 11.5px; }
+  input, select, textarea { font-size: 16px; /* évite le zoom iOS au focus */ padding: 10px 12px; }
+  label.field { margin-bottom: 10px; }
+  .modal { max-width: 100%; border-radius: 0; max-height: 100vh; height: 100vh; }
+  .modal-backdrop { padding: 0; align-items: stretch; justify-content: stretch; }
+  .modal header, .modal .body, .modal footer { padding: 14px; }
+  .modal footer { flex-wrap: wrap; }
+  .modal footer .btn { flex: 1; justify-content: center; }
+}
+
+/* ============================ NAVIGATION (sidebar drawer) ============================ */
+@media (max-width: 900px) {
+  .sidebar {
+    transform: translateX(-100%);
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+    box-shadow: 4px 0 24px rgba(0,0,0,0.25);
+    width: 260px;
+  }
+  .sidebar.open { transform: translateX(0); }
+  .sidebar-overlay {
+    display: block;
+    position: fixed; inset: 0;
+    background: rgba(8,18,30,0.5);
+    z-index: 35;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+  }
+  .sidebar-overlay.show { opacity: 1; pointer-events: auto; }
+  .main { margin-left: 0; }
+  .menu-toggle { display: inline-flex; }
+  .nav-item { padding: 12px 14px; font-size: 14px; }
+}
+
+@media (max-width: 599px) {
+  .sidebar { width: 84vw; max-width: 300px; }
+  .sidebar .brand b { font-size: 14px; }
+  .sidebar .brand { padding: 16px 14px; }
+  .nav { padding: 8px 8px; }
+}
+
+/* ============================ TOPBAR ============================ */
+@media (max-width: 900px) {
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .topbar .user-chip { padding: 5px 10px; }
+  .topbar .user-chip > div:last-child { display: none; } /* afficher seulement l'avatar sur mobile */
+}
+
+@media (max-width: 599px) {
+  .topbar .flex { width: 100%; justify-content: space-between; }
+  .topbar .user-chip .avatar { width: 28px; height: 28px; font-size: 11px; }
+  .topbar .btn.secondary.sm:not(.menu-toggle) { padding: 6px 8px; font-size: 11px; }
+}
+
+/* ============================ GRILLES ET KPI ============================ */
+@media (max-width: 1023px) {
+  .profile-grid { flex-direction: column; }
+  .profile-photo-box { flex: none; }
+}
+
+/* ============================ TABLEAUX : mode carte sur très petit écran ============================ */
+@media (max-width: 599px) {
+  /* Les tableaux restent scrollables horizontalement mais avec un rendu compact.
+     Pour une meilleure lisibilité tactile, on réduit l'espace et on permet le défilement. */
+  th { padding: 9px 8px; font-size: 11.5px; }
+  td { padding: 8px; font-size: 12px; }
+  .table-wrap { border-radius: 8px; }
+}
+
+/* ============================ GRAPHIQUES ============================ */
+@media (max-width: 767px) {
+  .bar-chart { height: 160px !important; }
+  .bar-label { font-size: 6px; }
+  .bar-track { max-width: 18px; }
+  .chart-card { padding: 10px; }
+  .chart-title { font-size: 12px; }
+}
+@media (max-width: 599px) {
+  .bar-chart { height: 140px !important; gap: 1px; }
+  .bar-label { font-size: 5.5px; }
+  .bar-track { max-width: 12px; }
+  .hbar-label { width: 90px; font-size: 11px; }
+  .hbar-row { gap: 6px; }
+}
+
+/* ============================ LOGIN ============================ */
+@media (max-width: 599px) {
+  .login-card { padding: 24px 20px; border-radius: 12px; }
+  .login-card .logo { width: 48px; height: 48px; font-size: 14px; }
+  .login-card h1 { font-size: 19px; }
+}
+
+/* ============================ TABULOIR / BADGES ============================ */
+@media (max-width: 599px) {
+  .badge { font-size: 10.5px; padding: 2px 7px; }
+  .tabs .tab { padding: 7px 11px; font-size: 12px; }
+  .perm-grid { grid-template-columns: 1fr; }
+}
+
+/* ============================ ORIENTATION PAYSAGE (téléphone) ============================ */
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Dans le paysage d'un téléphone, densifier l'en-tête et réduire les marges. */
+  .topbar { padding: 8px 14px; }
+  .content { padding: 12px; }
+  .kpi { padding: 10px; }
+  .kpi .value { font-size: 17px; }
+  .card { padding: 12px; margin-bottom: 10px; }
+  .sidebar { width: 200px; }
+  .nav-item { padding: 8px 12px; font-size: 13px; }
+}
+
+/* ============================ AUDIT / LONGS TEXTES ============================ */
+@media (max-width: 599px) {
+  .info-row { flex-direction: column; gap: 2px; }
+  .info-row span { font-size: 11px; }
+  .detail-grid { grid-template-columns: 1fr; gap: 8px; }
+}
+
+/* ============================ GÉNÉRALITÉS ============================ */
+@media (max-width: 767px) {
+  .pdg-banner { margin: 10px 12px 0; font-size: 12px; padding: 7px 11px; }
+}
+@media (max-width: 900px) {
+  .pdg-banner { margin: 10px 14px 0; }
 }
 
 /* ---- Filigrane logo NTL (arrière-plan discret, toutes interfaces) ---- */
@@ -349,6 +527,17 @@ tr:hover td { background: var(--surface-2); }
 .profile-form { flex: 1; min-width: 240px; }
 .info-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .info-row span { color: var(--text-muted); }
+
+/* ---------- case à cocher ---------- */
+label.checkbox { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; margin: 8px 0; }
+label.checkbox input { width: 18px; height: 18px; cursor: pointer; accent-color: var(--navy); flex: none; }
+
+/* ---------- détail (contenu de modal) ---------- */
+.detail-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 18px; }
+.detail-grid > div { font-size: 13px; }
+.detail-grid b { color: var(--text-muted); font-weight: 600; }
+.detail-grid > div:only-child { grid-column: 1 / -1; }
+
 .success-box { background: var(--green-soft); color: var(--green); padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
 
 /* ---------- permissions (rôles) ---------- */
