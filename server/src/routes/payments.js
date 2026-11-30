@@ -199,14 +199,32 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
   if (!driver) return res.status(400).json({ error: 'Chauffeur introuvable' });
   // Isolement : un caissier ne peut enregistrer un versement que pour un
   // chauffeur de sa propre caisse (sa unité de rattachement).
+  // Isolement : un caissier ne peut enregistrer un versement que pour un
+  // chauffeur de sa propre caisse — SAUF s'il existe une autorisation
+  // exceptionnelle active (versement auprès d'un caissier d'une autre unité).
+  let exceptionAuth = null;
   if (req.user.role_code === 'caissier' && req.user.unit_id != null && driver.unit_id !== req.user.unit_id) {
-    return res.status(403).json({ error: 'Accès refusé — ce chauffeur n\'appartient pas à votre caisse' });
+    exceptionAuth = db.prepare(
+      `SELECT * FROM payment_exception_authorizations
+       WHERE driver_id=? AND status='active' AND replacement_cashier_id=?`
+    ).get(driverId, req.user.id);
+    if (!exceptionAuth) {
+      return res.status(403).json({ error: 'Accès refusé — ce chauffeur n\'appartient pas à votre caisse (autorisation exceptionnelle requise)' });
+    }
   }
   const vehicle = vehicleId ? db.prepare('SELECT * FROM vehicles WHERE id=?').get(vehicleId) : null;
   if (vehicleId && !vehicle) return res.status(400).json({ error: 'Véhicule introuvable' });
   // Isolement : un caissier ne peut associer un véhicule hors de sa caisse.
+  // Isolement : un caissier ne peut associer un véhicule hors de sa caisse
+  // — SAUF avec une autorisation exceptionnelle active.
   if (req.user.role_code === 'caissier' && req.user.unit_id != null && vehicle && vehicle.unit_id !== req.user.unit_id) {
-    return res.status(403).json({ error: 'Accès refusé — ce véhicule n\'appartient pas à votre caisse' });
+    const vehAuth = db.prepare(
+      `SELECT * FROM payment_exception_authorizations
+       WHERE vehicle_id=? AND status='active' AND replacement_cashier_id=?`
+    ).get(vehicleId, req.user.id);
+    if (!vehAuth && !exceptionAuth) {
+      return res.status(403).json({ error: 'Accès refusé — ce véhicule n\'appartient pas à votre caisse' });
+    }
   }
 
   const pDate = paymentDate || new Date().toISOString().slice(0, 10);
@@ -283,6 +301,12 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
 
     audit(req.user, 'enregistrement_versement', 'payment', paymentId,
       { receiptNumber, amount: amt, method: paymentMethodNorm, driverId, vehicleId });
+    // Si versement exceptionnel : marquer l'autorisation comme utilisée (anti-doubles encaissements).
+    if (exceptionAuth) {
+      db.prepare(`UPDATE payment_exception_authorizations SET status='utilisee', used_payment_id=?, used_at=datetime('now') WHERE id=?`)
+        .run(paymentId, exceptionAuth.id);
+      audit(req.user, 'utilisation_autorisation_exceptionnelle', 'payment_exception_authorization', exceptionAuth.id, { paymentId });
+    }
 
     // Mise à jour de l'échéance du chauffeur (versement partiel/complet/excédent).
     // Génération garantie de la ligne d'échéance du jour avant recalcul.
@@ -554,11 +578,17 @@ router.get('/:id/receipt', async (req, res) => {
   ).all(p.id);
   const firstValid = validations.find((v) => v.step === 'premiere');
   const secondValid = validations.find((v) => v.step === 'deuxieme');
+  // Dates/heures réelles de validation (jamais la date d'impression).
+  const cashierValidatedAt = firstValid ? firstValid.validated_at : null;
+  const financierValidatedAt = secondValid ? secondValid.validated_at : null;
   const signatureOptions = {
     cashierName: p.cashier_name || cashier.full_name,
     financierName: secondValid && secondValid.validated_by_name ? secondValid.validated_by_name : null,
     cashierValidated: !!firstValid || p.status === 'valide' || p.status === 'valide_caissier' || p.status === 'en_attente_validation',
     financierValidated: p.status === 'valide',
+    // Dates/heures réelles de validation pour les visas du reçu.
+    cashierValidatedAt,
+    financierValidatedAt,
   };
 
   // Format Excel (reçu professionnel avec identité NTL / NDAW TRANSPORTS LOGISTIQUE).

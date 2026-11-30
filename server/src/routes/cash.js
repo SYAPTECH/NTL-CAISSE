@@ -200,4 +200,58 @@ router.post('/closures/:id/regularize', requireRole('administrateur', 'financier
   res.json({ ok: true });
 });
 
+// ---------------------------------------------------------------- réouverture de caisse
+// Réouverture explicite d'une caisse clôturée : motif obligatoire, historique
+// complet des réouvertures conservé. Une nouvelle clôture peut être effectuée
+// après les opérations supplémentaires (nouvel arrêté généré sans écraser).
+router.post('/sessions/:id/reopen', requireRole('caissier', 'administrateur', 'direction'), (req, res) => {
+  const { reason } = req.body || {};
+  if (!reason || !reason.trim()) {
+    return res.status(400).json({ error: 'Le motif de réouverture est obligatoire' });
+  }
+  const db = getDb();
+  const s = db.prepare(
+    `SELECT s.*, cr.cashier_id, u.full_name AS cashier_name FROM cash_sessions s
+     JOIN cash_registers cr ON cr.id = s.cash_register_id
+     JOIN users u ON u.id = cr.cashier_id WHERE s.id=?`
+  ).get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Session introuvable' });
+  if (s.status !== 'cloturee') return res.status(409).json({ error: 'La caisse n\'est pas clôturée — aucune réouverture nécessaire' });
+  if (req.user.role_code === 'caissier' && s.cashier_id !== req.user.id) {
+    return res.status(403).json({ error: 'Accès refusé — cette caisse n\'est pas la vôtre' });
+  }
+  const tx = db.transaction(() => {
+    // Historique de la réouverture.
+    const rInfo = db.prepare(
+      `INSERT INTO cash_reopenings (cash_session_id, reason, reopened_by) VALUES (?,?,?)`
+    ).run(s.id, reason, req.user.id);
+    // Rouvre la session pour accepter de nouveaux versements.
+    db.prepare(`UPDATE cash_sessions SET status='ouverte', closed_at=NULL WHERE id=?`).run(s.id);
+    audit(req.user, 'reouverture_caisse', 'cash_session', s.id, { reason });
+    return rInfo.lastInsertRowid;
+  });
+  const reopeningId = tx();
+  res.status(201).json({ ok: true, reopeningId, status: 'ouverte' });
+});
+
+// Historique des réouvertures d'une session.
+router.get('/sessions/:id/reopenings', (req, res) => {
+  const db = getDb();
+  const s = db.prepare(
+    `SELECT cr.cashier_id FROM cash_sessions s
+     JOIN cash_registers cr ON cr.id = s.cash_register_id WHERE s.id=?`
+  ).get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'Session introuvable' });
+  if (req.user.role_code === 'caissier' && s.cashier_id !== req.user.id) {
+    return res.status(403).json({ error: 'Accès refusé' });
+  }
+  const rows = db.prepare(
+    `SELECT rp.*, u.full_name AS reopened_by_name
+     FROM cash_reopenings rp
+     LEFT JOIN users u ON u.id = rp.reopened_by
+     WHERE rp.cash_session_id=? ORDER BY rp.id`
+  ).all(req.params.id);
+  res.json({ reopenings: rows });
+});
+
 module.exports = router;

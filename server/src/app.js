@@ -45,6 +45,10 @@ function createApp() {
   app.use('/api/rest-days', securedRouter('./routes/restdays'));
   app.use('/api/targets', securedRouter('./routes/targets'));
   app.use('/api/payments', securedRouter('./routes/payments'));
+  app.use('/api/charges', securedRouter('./routes/charges'));
+  app.use('/api/exceptions', securedRouter('./routes/exceptions'));
+  app.use('/api/arret-caisse', securedRouter('./routes/arretCaisse'));
+  app.use('/api/marques', securedRouter('./routes/marques'));
   app.use('/api/cash', securedRouter('./routes/cash'));
   app.use('/api/dashboard', securedRouter('./routes/dashboard'));
   app.use('/api/reports', securedRouter('./routes/reports'));

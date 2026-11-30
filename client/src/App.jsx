@@ -16,6 +16,10 @@ import Profile from './pages/Profile.jsx';
 import Targets from './pages/Targets.jsx';
 import Payments from './pages/Payments.jsx';
 import Cash from './pages/Cash.jsx';
+import Charges from './pages/Charges.jsx';
+import Exceptions from './pages/Exceptions.jsx';
+import ArretCaisse from './pages/ArretCaisse.jsx';
+import Marques from './pages/Marques.jsx';
 import Reports from './pages/Reports.jsx';
 import Alerts from './pages/Alerts.jsx';
 import Settings from './pages/Settings.jsx';
@@ -45,7 +49,10 @@ const NAV = [
   ]},
   { group: 'Finance', items: [
     { to: '/payments', label: 'Versements', icon: '💰', roles: ['administrateur', 'direction', 'financier', 'caissier', 'pdg'] },
+    { to: '/charges', label: 'Charges', icon: '🧾', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
     { to: '/cash', label: 'Caisses', icon: '🧾', roles: ['administrateur', 'direction', 'financier', 'caissier', 'pdg'] },
+    { to: '/arret-caisse', label: 'Arrêtés caisse', icon: '📄', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
+    { to: '/exceptions', label: 'Versements exceptionnels', icon: '⚠️', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite'] },
     { to: '/targets', label: 'Recettes & échéances', icon: '🎯', roles: ['administrateur', 'direction', 'financier', 'responsable_unite', 'pdg'] },
     { to: '/reports', label: 'Rapports', icon: '📈', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
     { to: '/documents', label: 'Génération massive', icon: '📚', roles: ['administrateur', 'direction', 'financier', 'caissier', 'responsable_unite', 'pdg'] },
@@ -56,6 +63,7 @@ const NAV = [
     { to: '/settings', label: 'Paramètres', icon: '⚙️', roles: ['administrateur', 'direction'] },
     { to: '/audit', label: "Journal d'audit", icon: '📜', roles: ['administrateur', 'direction', 'pdg'] },
     { to: '/backups', label: 'Sauvegardes', icon: '💾', roles: ['administrateur', 'pdg'] },
+    { to: '/marques', label: 'Marques & modèles', icon: '🏷️', roles: ['administrateur', 'direction', 'responsable_unite'] },
   ]},
   { group: 'Identifiants & remplacements', items: [
     { to: '/admin/identifiants', label: 'Identifiants', icon: '🆔', roles: ['administrateur', 'direction', 'pdg'] },
@@ -210,7 +218,10 @@ export default function App() {
           <Route path="/profile" element={<Profile />} />
           <Route path="/targets" element={<Targets />} />
           <Route path="/payments" element={<Payments />} />
+          <Route path="/charges" element={<Charges />} />
           <Route path="/cash" element={<Cash />} />
+          <Route path="/arret-caisse" element={<ArretCaisse />} />
+          <Route path="/exceptions" element={<Exceptions />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/documents" element={<BulkDocs />} />
           <Route path="/alerts" element={<Alerts />} />
@@ -220,6 +231,7 @@ export default function App() {
           <Route path="/admin/identifiants" element={<AdminIdentifiers />} />
           <Route path="/admin/remplacements" element={<AdminReplacements />} />
           <Route path="/admin/montants" element={<AdminAmounts />} />
+          <Route path="/marques" element={<Marques />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </Layout>

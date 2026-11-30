@@ -1,0 +1,42 @@
+# ============================================================
+# NTL GESTION CAISSE — Resynchronisation périodique du montant central
+# ============================================================
+# Render (plan gratuit) ne propose pas de cron jobs. Ce workflow GitHub
+# Actions joue le rôle de planificateur : il invoque l'endpoint
+# POST /api/admin/montants/resynchroniser sur la production à intervalle
+# régulier, via la clé SYNC_TOKEN (header x-sync-token).
+#
+# Variables d'environnement à configurer dans le repo GitHub (Settings →
+# Environments → Production) :
+#   NTL_BASE_URL  → https://ntl-caisse.onrender.com
+#   RENDER_SYNC_TOKEN → même valeur que la variable SYNC_TOKEN Render
+# ============================================================
+name: Resync montant centralisé
+
+on:
+  schedule:
+    # Toutes les heures (UTC). Modifiez l'horaire selon vos besoins.
+    - cron: '0 * * * *'
+  workflow_dispatch: {}
+
+jobs:
+  resync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resynchronisation du montant central
+        run: |
+          URL="${NTL_BASE_URL}/api/admin/montants/resynchroniser"
+          RESP=$(curl -s -w '\n%{http_code}' -X POST "$URL" \
+            -H "x-sync-token: ${RENDER_SYNC_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          CODE=$(echo "$RESP" | tail -n1)
+          BODY=$(echo "$RESP" | sed '$d')
+          echo "HTTP $CODE — $BODY"
+          if [ "$CODE" != "200" ]; then
+            echo "::error::Resync échoué (HTTP $CODE)"
+            exit 1
+          fi
+        env:
+          NTL_BASE_URL: ${{ vars.NTL_BASE_URL }}
+          RENDER_SYNC_TOKEN: ${{ secrets.RENDER_SYNC_TOKEN }}

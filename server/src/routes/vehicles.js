@@ -94,6 +94,23 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
     return res.status(400).json({ error: 'Type de véhicule invalide. Valeurs autorisées : ' + TYPES_AUTORISES.join(', ') });
   }
   const db = getDb();
+  // Option « Autre » : persister la marque/modèle personnalisée si absente.
+  let brandFinal = String(brand).trim();
+  let modelFinal = String(model).trim();
+  try {
+    if (brandFinal && brandFinal.toLowerCase() !== 'autre') {
+      const bExists = db.prepare('SELECT id FROM custom_brands WHERE lower(name)=lower(?)').get(brandFinal);
+      if (!bExists) {
+        db.prepare('INSERT INTO custom_brands (name) VALUES (?)').run(brandFinal);
+      }
+    }
+    if (modelFinal) {
+      const mExists = db.prepare('SELECT id FROM custom_models WHERE lower(name)=lower(?)').get(modelFinal);
+      if (!mExists) {
+        db.prepare('INSERT INTO custom_models (name) VALUES (?)').run(modelFinal);
+      }
+    }
+  } catch (_e) { /* la persistance optionnelle ne doit pas bloquer la création */ }
   // Attribution automatique d'un identifiant unique via le pool centralisé
   // si l'utilisateur ne fournit pas d'identifiant.
   // Montant : celui fourni, sinon le montant officiel central (pas de 0).
@@ -105,7 +122,7 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
     const vehInfo = db.prepare(
       `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
        VALUES ('(auto)',?,?,?,?,?,?,?)`
-    ).run(registration, brand, model, typeVal, unitIdFinal, target, observations || null);
+    ).run(registration, brandFinal, modelFinal, typeVal, unitIdFinal, target, observations || null);
     const vehId = vehInfo.lastInsertRowid;
     // Toujours enregistrer l'identifiant dans le pool centralisé :
     // fourni explicitement (validation d'unicité) ou auto-généré.
@@ -164,11 +181,13 @@ router.delete('/:id', requireRole('administrateur', 'direction', 'responsable_un
   if (req.user.role_code === 'responsable_unite' && v.unit_id !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
-  db.prepare(`UPDATE vehicles SET deleted_at=datetime('now'), status='hors_service', updated_at=datetime('now') WHERE id=?`).run(v.id);
-  // Détacher les chauffeurs affectés (historique conservé).
-  db.prepare(`UPDATE drivers SET vehicle_id=NULL, updated_at=datetime('now') WHERE vehicle_id=?`).run(v.id);
   // Libérer l'identifiant dans le pool (peut être réutilisé par un remplaçant).
   const oldIdent = libererIdentifiantParEntite(db, 'vehicle', v.id, req.user.username);
+  // Renommer le vehicle_identifier sur la ligne supprimée pour libérer la
+  // contrainte UNIQUE et permettre la réattribution immédiate de l'identifiant.
+  db.prepare(`UPDATE vehicles SET deleted_at=datetime('now'), status='hors_service', updated_at=datetime('now'), vehicle_identifier=? WHERE id=?`).run(`${oldIdent || v.vehicle_identifier} (historique)`, v.id);
+  // Détacher les chauffeurs affectés (historique conservé).
+  db.prepare(`UPDATE drivers SET vehicle_id=NULL, updated_at=datetime('now') WHERE vehicle_id=?`).run(v.id);
   audit(req.user, 'suppression_vehicule', 'vehicle', v.id, { registration: v.registration, identifier_libere: oldIdent });
   res.json({ ok: true, status: 'supprime', identifier_libere: oldIdent });
 });

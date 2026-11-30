@@ -74,4 +74,36 @@ function historique(db) {
   ).all();
 }
 
-module.exports = { getMontantActif, setMontant, historique };
+/**
+ * Réapplique le montant officiel central (actif) à tous les chauffeurs et
+ * véhicules actifs. Idempotente — utilisable par un planificateur externe
+ * (cron / GitHub Actions) pour garantir que la synchronisation reste
+ * cohérente même après des modifications directes en base ou des restarts.
+ *
+ * @param {object} [db] base
+ * @param {string} [by] auteur du resync (ex: 'cron')
+ * @returns {{amount:number, driversUpdated:number, vehiclesUpdated:number}}
+ */
+function resynchroniser(db, by) {
+  const database = db || getDb();
+  const actif = getMontantActif(database);
+  if (!actif) return { amount: 0, driversUpdated: 0, vehiclesUpdated: 0 };
+  const amount = actif.amount;
+  const tx = database.transaction(() => {
+    const d = database.prepare(
+      `UPDATE drivers SET daily_target_amount=?, updated_at=datetime('now') WHERE deleted_at IS NULL`
+    ).run(amount);
+    const v = database.prepare(
+      `UPDATE vehicles SET daily_target_amount=?, updated_at=datetime('now') WHERE deleted_at IS NULL`
+    ).run(amount);
+    // Journal d'audit du resync.
+    database.prepare(
+      `INSERT INTO audit_logs (user_id, username, action, entity_type, entity_id, details)
+       VALUES (NULL, ?, 'resync_montant_versement', 'setting', NULL, ?)`
+    ).run(by || 'system', JSON.stringify({ amount, driversUpdated: d.changes, vehiclesUpdated: v.changes }));
+    return { amount, driversUpdated: d.changes, vehiclesUpdated: v.changes };
+  });
+  return tx();
+}
+
+module.exports = { getMontantActif, setMontant, historique, resynchroniser };

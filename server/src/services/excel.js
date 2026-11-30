@@ -111,6 +111,9 @@ async function receiptExcel(payment, driver, vehicle, cashier, options = {}) {
   const cashierName = options.cashierName || (cashier && cashier.full_name) || payment.cashier_name || '—';
   const financierName = options.financierName || null;
   const financierValidated = !!(options.financierValidated ?? (payment.status === 'valide'));
+  // Dates/heures réelles de validation (jamais la date d'impression).
+  const cashierDate = options.cashierValidatedAt ? fmtDocDate(options.cashierValidatedAt) : fmtDocDate(payment.payment_date);
+  const financierDate = options.financierValidatedAt ? fmtDocDate(options.financierValidatedAt) : '____________';
   const rows = [
     ['REÇU DE VERSEMENT'],
     [config.devise],
@@ -129,7 +132,7 @@ async function receiptExcel(payment, driver, vehicle, cashier, options = {}) {
     [''],
     ['Visa du caissier : ' + cashierName + '     Date : ' + fmtDocDate(payment.payment_date)],
   ];
-  rows.push(['Signature du responsable financier : ' + '_'.repeat(30) + '     Date : ' + (financierValidated ? fmtDocDate(payment.payment_date) : '____________')]);
+  rows.push(['Signature du responsable financier : ' + '_'.repeat(30) + '     Date : ' + (financierValidated ? financierDate : '____________')]);
   if (financierValidated && financierName) rows.push(['Nom du responsable financier : ' + financierName]);
   rows.forEach((r, i) => {
     const row = ws.getRow(i + 1);
@@ -188,4 +191,68 @@ async function recusConsolideExcel(payments) {
   return buildWorkbook(`Reçus de versement (${rows.length})`, cols, rows);
 }
 
-module.exports = { buildWorkbook, workbookBuffer, receiptExcel, recusConsolideExcel };
+
+// Arret de caisse journalier en Excel.
+async function arretCaisseExcel(data = {}) {
+  const config = require('../config');
+  const wb = new ExcelJS.Workbook();
+  wb.creator = config.developer + ' — ' + config.appName;
+  wb.company = config.company;
+  const ws = wb.addWorksheet('Arret de caisse');
+  const date = data.session_date || new Date().toISOString().slice(0, 10);
+  ws.mergeCells('A1:B1');
+  ws.getRow(1).values = ['ARRESTE DE CAISSE JOURNALIER'];
+  ws.getRow(1).font = { bold: true, size: 14, color: { argb: 'FF0F2E4C' } };
+  ws.getRow(1).alignment = { horizontal: 'center' };
+  ws.getRow(2).values = ['Session du ' + fmtDocDate(date) + ' — ' + config.devise];
+  ws.getRow(2).font = { italic: true, size: 9, color: { argb: 'FF777777' } };
+
+  const rows = [
+    ['Caisse', data.cashier_name || '—'],
+    ['Ouverture', data.opened_at ? (fmtDocDate(date) + ' ' + data.opened_at) : fmtDocDate(date)],
+    ['Cloture', data.closed_at ? (fmtDocDate(date) + ' ' + data.closed_at) : 'En cours'],
+    ['Montant compte', Number(data.counted_cash || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Especes theoriques', Number(data.expected_cash || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Especes comptees', Number(data.counted_cash || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Ecart theorique/reel', Number(data.difference || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Total versements brut', Number(data.total_declared || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Total charges', Number(data.total_charges || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Solde net', Number(data.net_balance || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Statut', data.closure_status === 'cloturee' ? 'CLOTUREE SANS ECART'
+      : data.closure_status === 'ecarte' ? 'CLOTUREE AVEC ECART'
+      : data.closure_status === 'regularise' ? 'REGULARISEE' : 'EN COURS'],
+    [''],
+    ['Totaux par méthode'],
+  ];
+  for (const [k, v] of rows) {
+    const r = ws.getRow(rows.indexOf([k, v]) + 4);
+    r.getCell(1).value = k;
+    r.getCell(1).font = { bold: true };
+    if (v !== undefined) r.getCell(2).value = v;
+    r.getCell(1).alignment = { vertical: 'middle' };
+    r.getCell(2).alignment = { vertical: 'middle' };
+  }
+  let r = rows.length + 5;
+  for (const m of data.byMethod || []) {
+    ws.getRow(r).getCell(1).value = fmtMethod(m.method);
+    ws.getRow(r).getCell(2).value = Number(m.amount);
+    ws.getRow(r).getCell(2).numFmt = '#,##0';
+    r++;
+  }
+  r += 1;
+  ws.getRow(r).getCell(1).value = 'Visa du caissier : ' + (data.cashier_name || '—') + '     Date : ' + fmtDocDate(date);
+  ws.getRow(r).getCell(1).font = { bold: true };
+  r += 1;
+  ws.getRow(r).getCell(1).value = 'Signature du responsable financier : ' + '_'.repeat(30) + '     Date : ____________';
+  ws.getRow(r).getCell(1).font = { bold: true };
+
+  ws.getColumn(1).width = 30;
+  ws.getColumn(2).width = 46;
+  ws.headerFooter = {
+    evenFooter: '&L' + config.address + ' &RCONTACT : ' + config.phone + '&C&8' + config.appName,
+    oddFooter: '&L' + config.address + ' &RCONTACT : ' + config.phone + '&C&8' + config.appName,
+  };
+  return wb;
+}
+
+module.exports = { buildWorkbook, workbookBuffer, receiptExcel, recusConsolideExcel, arretCaisseExcel };

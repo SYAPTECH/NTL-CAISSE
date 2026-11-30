@@ -137,16 +137,18 @@ function receiptPdf(payment, driver, vehicle, cashier, options = {}) {
     .text(`Note du caissier : ${payment.note || '—'}`, margin, y, { width: W });
   y += 20;
   // Zones de signature :
-  //  - Visa du caissier : nom et prénom du caissier + date du document,
-  //    affichés automatiquement (pas de saisie manuelle, pas de confusion entre caissiers).
-  //  - Zone distincte pour le responsable financier.
+  //  - Visa du caissier : nom et prénom du caissier + date/heure réelles de
+  //    validation (jamais la date d'impression).
+  //  - Zone distincte pour le responsable financier avec date/heure réelle.
   // Aucune mention « Signature <développeur> » : seuls les espaces réservés aux
   // personnes responsables sont conservés.
+  const cashierDate = options.cashierValidatedAt ? fmtDocDate(options.cashierValidatedAt) : fmtDocDate(payment.payment_date);
   doc.fontSize(9).fillColor('#0f2e4c').font('Helvetica-Bold')
-    .text(`Visa du caissier : ${cashierName}     Date : ${fmtDocDate(payment.payment_date)}`, margin, y, { width: W });
+    .text(`Visa du caissier : ${cashierName}     Date : ${cashierDate}`, margin, y, { width: W });
   y += 15;
+  const financierDate = options.financierValidatedAt ? fmtDocDate(options.financierValidatedAt) : '____________';
   doc.fontSize(9).fillColor('#0f2e4c').font('Helvetica-Bold')
-    .text(`Signature du responsable financier : ${'_'.repeat(30)}     Date : ${financierValidated ? fmtDocDate(payment.payment_date) : '____________'}`, margin, y, { width: W });
+    .text(`Signature du responsable financier : ${'_'.repeat(30)}     Date : ${financierValidated ? financierDate : '____________'}`, margin, y, { width: W });
   y += 15;
   if (financierValidated && financierName) {
     doc.fontSize(9).fillColor('#1a1a1a').font('Helvetica-Bold')
@@ -279,4 +281,86 @@ function recusConsolidePdf(payments) {
   return doc;
 }
 
-module.exports = { receiptPdf, reportPdf, ensureLogo, recusConsolidePdf };
+
+// ============================================================
+// Arret de caisse journalier
+// Document officiel recapitulif d'une session de caisse :
+//  - montant compte, totaux par metode de versement, charges,
+//    solde net, ecart theorique/reel
+//  - identite du caissier + horodatage
+//  - espace visa caissier + visa responsable financier
+// ============================================================
+function arretCaissePdf(data = {}) {
+  const doc = baseDocument();
+  const margin = 45;
+  const W = doc.page.width - margin * 2;
+  const date = data.session_date || new Date().toISOString().slice(0, 10);
+
+  doc.fontSize(16).fillColor('#0f2e4c').font('Helvetica-Bold')
+    .text('ARRETE DE CAISSE JOURNALIER', margin, doc.y, { align: 'center', width: W });
+  doc.y += 16;
+  doc.fontSize(10).fillColor('#555').font('Helvetica-Oblique')
+    .text('Session du ' + fmtDocDate(date) + ' — ' + config.devise, { align: 'center', width: W });
+  doc.y += 8;
+
+  const rows = [
+    ['Caisse', data.cashier_name || '—'],
+    ['Ouverture', data.opened_at ? (fmtDocDate(date) + ' ' + data.opened_at) : fmtDocDate(date)],
+    ['Cloture', data.closed_at ? (fmtDocDate(date) + ' ' + data.closed_at) : 'En cours'],
+    ['Montant compte', Number(data.counted_cash || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Especes theoriques', Number(data.expected_cash || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Especes comptees', Number(data.counted_cash || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Ecart theorique/reel', Number(data.difference || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Total versements brut', Number(data.total_declared || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Total charges', Number(data.total_charges || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Solde net', Number(data.net_balance || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Statut', data.closure_status === 'cloturee' ? 'CLOTUREE SANS ECART'
+      : data.closure_status === 'ecarte' ? 'CLOTUREE AVEC ECART'
+      : data.closure_status === 'regularise' ? 'REGULARISEE' : 'EN COURS'],
+  ];
+  for (const [k, v] of rows) {
+    doc.fontSize(10).fillColor('#333').font('Helvetica-Bold').text(k + ' :', margin, doc.y, { width: 170 });
+    doc.font('Helvetica').fillColor('#1a1a1a').text(String(v), margin + 175, doc.y, { width: W - 175 });
+    doc.y += 18;
+  }
+
+  // Totaux par méthode de versement.
+  doc.y += 4;
+  doc.fontSize(11).fillColor('#0f2e4c').font('Helvetica-Bold').text('Totaux par méthode', margin, doc.y, { width: W });
+  doc.y += 6;
+  const methodRows = data.byMethod || [];
+  if (methodRows.length === 0) {
+    doc.fontSize(9).fillColor('#888').font('Helvetica').text('Aucun versement enregistré pour cette session.', margin, doc.y, { width: W });
+    doc.y += 14;
+  } else {
+    const headerY = doc.y;
+    doc.rect(margin, headerY, W, 22).fillColor('#0f2e4c').fill();
+    doc.fontSize(8).fillColor('#fff').font('Helvetica-Bold');
+    doc.text('Méthode', margin + 3, headerY + 4, { width: W * 0.55 });
+    doc.text('Montant', margin + W * 0.6, headerY + 4, { width: W * 0.4, align: 'right' });
+    doc.y = headerY + 24;
+    doc.font('Helvetica').fillColor('#222');
+    for (const m of methodRows) {
+      if (doc.y > doc.page.height - 90) { doc.addPage(); }
+      doc.text(fmtMethod(m.method), margin + 3, doc.y, { width: W * 0.55 });
+      doc.text(Number(m.amount).toLocaleString('fr-FR') + ' ' + config.currency, margin + W * 0.6, doc.y, { width: W * 0.4, align: 'right' });
+      doc.y += 13;
+    }
+  }
+
+  // Visa caissier + espace responsable financier.
+  doc.y += 16;
+  doc.moveTo(margin, doc.y).lineTo(margin + W, doc.y).strokeColor('#cccccc').lineWidth(0.5).stroke();
+  doc.y += 10;
+  doc.fontSize(10).fillColor('#0f2e4c').font('Helvetica-Bold')
+    .text('Visa du caissier : ' + (data.cashier_name || '—') + '     Date : ' + fmtDocDate(date) + '     Heure : ' + (data.closed_at || '—'), margin, doc.y, { width: W });
+  doc.y += 22;
+  doc.fontSize(10).fillColor('#0f2e4c').font('Helvetica-Bold')
+    .text('Signature du responsable financier : ' + '_'.repeat(30) + '     Date : ____________', margin, doc.y, { width: W });
+  doc.y += 16;
+
+  footer(doc);
+  return doc;
+}
+
+module.exports = { receiptPdf, reportPdf, ensureLogo, recusConsolidePdf, arretCaissePdf };

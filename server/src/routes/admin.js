@@ -19,8 +19,26 @@ const router = express.Router();
 // un planificateur externe (cron / GitHub Actions).
 router.post('/montants/resynchroniser', (req, res) => {
   const syncToken = req.get('x-sync-token');
-  const authorized = (req.user && ADMIN_ROLES.includes(req.user.role_code))
-    || (syncToken && syncToken === process.env.SYNC_TOKEN);
+  // Autorise soit une clé sync (header x-sync-token), soit un JWT valide
+  // d'un profil admin/direction (vérifié manuellement car cette route est
+  // définie avant le middleware authenticate global).
+  let authorized = (syncToken && syncToken === process.env.SYNC_TOKEN);
+  if (!authorized) {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    if (token) {
+      try {
+        const jwt = require('jsonwebtoken');
+        const payload = jwt.verify(token, require('../config').jwtSecret);
+        const db = getDb();
+        const user = db.prepare(
+          `SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id = u.role_id
+           WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`
+        ).get(payload.sub);
+        if (user && ADMIN_ROLES.includes(user.role_code)) authorized = true;
+      } catch (_e) { /* token invalide → non autorisé */ }
+    }
+  }
   if (!authorized) return res.status(403).json({ error: 'Accès refusé' });
   try {
     const result = resynchroniser(getDb(), 'resync');
