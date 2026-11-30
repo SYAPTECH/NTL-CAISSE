@@ -57,6 +57,7 @@ function request(url, opts = {}) {
         method: opts.method || 'GET',
         headers: {
           'Accept': 'application/json',
+          'User-Agent': 'ntl-caisse-backup-sync',
           ...(body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}),
           ...(opts.headers || {}),
         },
@@ -122,7 +123,7 @@ async function main() {
     headers: { Authorization: `Bearer ${token}` },
     body: {},
   });
-  if (backupResp.status !== 200) error(`Backup échoué (HTTP ${backupResp.status}) : ${backupResp.body.slice(0, 200)}`);
+  if (backupResp.status !== 200 && backupResp.status !== 201) error(`Backup échoué (HTTP ${backupResp.status}) : ${backupResp.body.slice(0, 200)}`);
   const backupFile = JSON.parse(backupResp.body).file;
   if (!backupFile) error('Backup échoué : pas de fichier retourné');
   const basename = path.basename(backupFile);
