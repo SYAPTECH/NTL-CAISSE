@@ -24,6 +24,7 @@ on:
 jobs:
   resync:
     runs-on: ubuntu-latest
+    environment: Production
     steps:
       - name: Connexion + resynchronisation du montant central
         run: |
