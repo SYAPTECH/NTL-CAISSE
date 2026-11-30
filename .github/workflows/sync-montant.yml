@@ -33,10 +33,10 @@ jobs:
           # 1. Connexion admin (via node pour éviter tout problème d'échappement
           #    des caractères spéciaux comme « ! » dans le mot de passe).
           TOKEN=$(node -e "
-            const http = require('http');
+            const https = require('https');
             const data = JSON.stringify({ username: process.env.NTL_ADMIN_USER, password: process.env.NTL_ADMIN_PASS });
             const url = new URL(process.env.NTL_BASE_URL + '/api/auth/login');
-            const req = http.request({ hostname: url.hostname, path: url.pathname, method: 'POST',
+            const req = https.request({ hostname: url.hostname, path: url.pathname, method: 'POST',
               headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } }, (res) => {
               let body = '';
               res.on('data', (c) => body += c);
