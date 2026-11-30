@@ -34,6 +34,7 @@ on:
 jobs:
   backup:
     runs-on: ubuntu-latest
+    environment: Production
     steps:
       - name: Connexion admin + sauvegarde + push GitHub
         run: |
