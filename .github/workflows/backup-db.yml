@@ -42,17 +42,29 @@ jobs:
           BASE="${NTL_BASE_URL}"
           RETENTION="${BACKUP_RETENTION:-30}"
 
-          # 1. Connexion admin (JSON écrit dans un fichier pour éviter les
-          #    problèmes d'échappement des caractères spéciaux comme « ! »).
-          printf '{"username":"%s","password":"%s"}' "${NTL_ADMIN_USER}" "${NTL_ADMIN_PASS}" > /tmp/login.json
-          LOGIN=$(curl -s -X POST "$BASE/api/auth/login" \
-            -H "Content-Type: application/json" \
-            --data @/tmp/login.json)
-          TOKEN=$(echo "$LOGIN" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).accessToken||'')}catch(e){console.log('')}})")
+          # 1. Connexion admin (via node pour éviter tout problème d'échappement
+          #    des caractères spéciaux comme « ! » dans le mot de passe).
+          TOKEN=$(node -e "
+            const http = require('http');
+            const data = JSON.stringify({ username: process.env.NTL_ADMIN_USER, password: process.env.NTL_ADMIN_PASS });
+            const url = new URL(process.env.NTL_BASE_URL + '/api/auth/login');
+            const req = http.request({ hostname: url.hostname, path: url.pathname, method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } }, (res) => {
+              let body = '';
+              res.on('data', (c) => body += c);
+              res.on('end', () => {
+                try { console.log(JSON.parse(body).accessToken || ''); } catch(e) { console.log(''); }
+              });
+            });
+            req.on('error', () => console.log(''));
+            req.write(data);
+            req.end();
+          ")
           if [ -z "$TOKEN" ]; then
-            echo "::error::Login admin échoué : $LOGIN"
+            echo "::error::Login admin échoué"
             exit 1
           fi
+          echo "✅ Login admin réussi"
 
           # 2. Création de la sauvegarde.
           BACKUP_RESP=$(curl -s -X POST "$BASE/api/backups" \
