@@ -35,6 +35,9 @@ jobs:
   backup:
     runs-on: ubuntu-latest
     environment: Production
+    # Permissions nécessaires pour pousser le backup sur la branche `backups`.
+    permissions:
+      contents: write
     steps:
       - name: Clôner le repo
         uses: actions/checkout@v4
