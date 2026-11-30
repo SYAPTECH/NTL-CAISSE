@@ -24,5 +24,8 @@ services:
         value: 7d
       - key: APP_VERSION
         value: "1.1.0"
+      # Clé pour l'endpoint de resynchronisation montant (planificateur externe).
+      - key: SYNC_TOKEN
+        value: "ntl-sync-2026-secret"
     healthCheckPath: /api/health
     autoDeploy: true

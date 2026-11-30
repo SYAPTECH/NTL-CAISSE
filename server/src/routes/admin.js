@@ -8,7 +8,7 @@ const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { attribuerIdentifiant, libererIdentifiant, identifierDeEntite, listerPool, identifiersDisponibles } = require('../services/identifiants');
-const { getMontantActif, setMontant, historique } = require('../services/paymentAmounts');
+const { getMontantActif, setMontant, historique, resynchroniser } = require('../services/paymentAmounts');
 const { audit } = require('../services/businessRules');
 
 const router = express.Router();
@@ -91,6 +91,24 @@ router.put('/montants', requireRole(...ADMIN_ROLES), (req, res) => {
 router.get('/montants/historique', requireRole(...ADMIN_ROLES), (req, res) => {
   const db = getDb();
   res.json({ historique: historique(db) });
+});
+
+// Resynchronisation manuelle / planifiée du montant officiel vers tous les
+// chauffeurs actifs et véhicules actifs. Idempotent.
+// Soit admin/direction, soit une clé sync (SYNC_TOKEN) pour un planificateur.
+router.post('/montants/resynchroniser', (req, res) => {
+  const db = getDb();
+  // Autorisation : profil admin/direction OU clé sync fournie en header.
+  const syncToken = req.get('x-sync-token');
+  const authorized = (req.user && ADMIN_ROLES.includes(req.user.role_code))
+    || (syncToken && syncToken === process.env.SYNC_TOKEN);
+  if (!authorized) return res.status(403).json({ error: 'Accès refusé' });
+  try {
+    const result = resynchroniser(db, 'resync');
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 module.exports = router;
