@@ -112,16 +112,26 @@ Contrôles de rôles et de périmètre appliqués côté serveur pour toutes les
 
 ---
 
-## 4. Automatisation (resync + deploy)
+## 4. Automatisation (resync + backup + deploy)
 
 - **Deploy automatique** : `autoDeploy: true` (déployé après chaque push sur `main`).
 - **Planificateur resync** : **GitHub Actions** (`.github/workflows/sync-montant.yml`) —
-  cron gratuit (cron Render impossible sur plan gratuit). Se connecte admin et appelle
-  l'endpoint resync toutes les heures.
-- **⚠️ Point d'action** : le PAT GitHub utilisé manque la **scope `workflow`** — la pousse
-  du fichier workflow est refusée. Le fichier est prêt. Ajouter la scope `workflow` au
-  PAT puis `git push origin`. Configurer les variables/secrets `NTL_BASE_URL`,
-  `NTL_ADMIN_USER`, `NTL_ADMIN_PASS` dans le repo.
+  cron toutes les heures. Se connecte admin (login robuste via node, contourne les
+  caractères spéciaux) et appelle l'endpoint resync.
+- **Sauvegarde automatique de la base** : **GitHub Actions**
+  (`.github/workflows/backup-db.yml`) — cron toutes les 30 minutes + déclenchement
+  manuel. Se connecte admin, crée un backup local (`POST /api/backups`), télécharge
+  le `.db` et le pousse sur la **branche `backups`** du repo GitHub via l'API
+  (`scripts/github-backup-sync.js`, login https via node, User-Agent, rotation
+  `BACKUP_RETENTION=30`). Le disque Render (plan gratuit) étant **éphémère**, cette
+  sauvegarde permet aux données de **survivre à tout déploiement**.
+- **Restauration automatique** : `scripts/restore-from-github.js` (lancé par
+  `entrypoint-render.sh` avant la seed) — si la base est vide après un deploy, il
+  récupère automatiquement la dernière sauvegarde `.db` de la branche `backups`
+  et restaure la base. **Cycle validé en production** : deploy → données restaurées
+  automatiquement (versement 35000, charges 2000, session, historique réouvertures).
+- **Variables/secrets GitHub** (environnement `Production`) : `NTL_BASE_URL`,
+  `NTL_ADMIN_USER`, `NTL_ADMIN_PASS` (secret), `BACKUP_RETENTION`.
 
 ---
 
@@ -154,8 +164,12 @@ Contrôles de rôles et de périmètre appliqués côté serveur pour toutes les
 
 - **URL** : `https://ntl-caisse.onrender.com`
 - **Service** : `srv-dc53p7k9v7es7392vrb0`
-- **Commit** : `d50e947`
+- **Commit** : `6bdcf44` (backup automatique + restore)
 - **Resync** : fonctionnel via JWT admin
+- **Backup** : workflow GitHub Actions (branche `backups`) + restauration automatique
+  après deploy — **cycle backup → deploy → restore validé en production**
 - **Comptes** : `admin/Admin@ntl!2026`
 
 **Aucune donnée ni fonctionnalité existante n'a été supprimée ou détériorée.**
+Les données utilisateurs survivent désormais aux déploiements grâce au backup GitHub
+automatisé.
