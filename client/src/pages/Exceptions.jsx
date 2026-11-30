@@ -56,7 +56,7 @@ export default function Exceptions() {
 
         <Table rows={rows} columns={[
           { key: 'driver', label: 'Chauffeur', render: (r) => `${r.driver_last_name} ${r.driver_first_name} (${r.driver_matricule})` },
-          { key: 'origin_unit_name', label: 'Unité d'origine' },
+          { key: 'origin_unit_name', label: "Unité d'origine" },
           { key: 'replacement_cashier_name', label: 'Caissier de remplacement' },
           { key: 'replacement_unit_name', label: 'Unité remplaçante' },
           { key: 'reason', label: 'Motif' },
