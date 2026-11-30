@@ -1,0 +1,52 @@
+# ============================================================
+# NTL GESTION CAISSE — Resynchronisation périodique du montant central
+# ============================================================
+# Render (plan gratuit) ne propose pas de cron jobs. Ce workflow GitHub
+# Actions joue le rôle de planificateur : il se connecte en production
+# (compte admin) et invoque POST /api/admin/montants/resynchroniser qui
+# réapplique le montant officiel central à tous les chauffeurs/véhicules
+# actifs. L'endpoint accepte un JWT admin (ou une clé SYNC_TOKEN).
+#
+# Secrets/Variables à configurer dans le repo GitHub
+# (Settings → Environments → Production) :
+#   NTL_BASE_URL       → https://ntl-caisse.onrender.com
+#   NTL_ADMIN_USER     → admin
+#   NTL_ADMIN_PASS     → mot de passe admin (secret)
+# ============================================================
+name: Resync montant centralisé
+
+on:
+  schedule:
+    # Toutes les heures (UTC). Modifiez l'horaire selon vos besoins.
+    - cron: '0 * * * *'
+  workflow_dispatch: {}
+
+jobs:
+  resync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Connexion + resynchronisation du montant central
+        run: |
+          set -e
+          BASE="${NTL_BASE_URL}"
+          # 1. Connexion admin.
+          LOGIN=$(curl -s -X POST "$BASE/api/auth/login" \
+            -H "Content-Type: application/json" \
+            -d "{\"username\":\"${NTL_ADMIN_USER}\",\"password\":\"${NTL_ADMIN_PASS}\"}")
+          TOKEN=$(echo "$LOGIN" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).accessToken||'')}catch(e){console.log('')}})")
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Login admin échoué : $LOGIN"
+            exit 1
+          fi
+          # 2. Resync.
+          RESP=$(curl -s -w '\n%{http_code}' -X POST "$BASE/api/admin/montants/resynchroniser" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" -d '{}')
+          CODE=$(echo "$RESP" | tail -n1)
+          BODY=$(echo "$RESP" | sed '$d')
+          echo "HTTP $CODE — $BODY"
+          [ "$CODE" = "200" ] || { echo "::error::Resync échoué (HTTP $CODE)"; exit 1; }
+        env:
+          NTL_BASE_URL: ${{ vars.NTL_BASE_URL }}
+          NTL_ADMIN_USER: ${{ vars.NTL_ADMIN_USER }}
+          NTL_ADMIN_PASS: ${{ secrets.NTL_ADMIN_PASS }}
