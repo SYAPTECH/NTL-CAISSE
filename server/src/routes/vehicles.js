@@ -4,6 +4,7 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const { scopeClause, inScope } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
 const { attribuerIdentifiant, libererIdentifiantParEntite, identifierDeEntite } = require('../services/identifiants');
+const { getMontantActif } = require('../services/paymentAmounts');
 
 const router = express.Router();
 router.use(authenticate);
@@ -95,15 +96,23 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   const db = getDb();
   // Attribution automatique d'un identifiant unique via le pool centralisé
   // si l'utilisateur ne fournit pas d'identifiant.
+  // Montant : celui fourni, sinon le montant officiel central (pas de 0).
   try {
+    const central = getMontantActif(db);
+    const target = dailyTargetAmount !== undefined && dailyTargetAmount !== null && Number(dailyTargetAmount) > 0
+      ? Number(dailyTargetAmount)
+      : (central ? central.amount : 0);
     const vehInfo = db.prepare(
       `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
        VALUES ('(auto)',?,?,?,?,?,?,?)`
-    ).run(registration, brand, model, typeVal, unitIdFinal, dailyTargetAmount || 0, observations || null);
+    ).run(registration, brand, model, typeVal, unitIdFinal, target, observations || null);
     const vehId = vehInfo.lastInsertRowid;
-    const identifierFinal = vehicleIdentifier && String(vehicleIdentifier).trim()
-      ? vehicleIdentifier
-      : attribuerIdentifiant(db, 'vehicle', vehId, `Véhicule ${registration}`);
+    // Toujours enregistrer l'identifiant dans le pool centralisé :
+    // fourni explicitement (validation d'unicité) ou auto-généré.
+    const identifierFinal = attribuerIdentifiant(
+      db, 'vehicle', vehId, `Véhicule ${registration}`,
+      vehicleIdentifier && String(vehicleIdentifier).trim() ? vehicleIdentifier : null
+    );
     db.prepare('UPDATE vehicles SET vehicle_identifier=? WHERE id=?').run(identifierFinal, vehId);
     audit(req.user, 'creation_vehicule', 'vehicle', vehId, { registration, identifier: identifierFinal });
     res.status(201).json({ id: vehId, vehicle_identifier: identifierFinal });

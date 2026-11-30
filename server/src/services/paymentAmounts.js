@@ -54,6 +54,11 @@ function setMontant(db, amount, by, note) {
     database.prepare(
       `INSERT INTO payment_amount_history (old_amount, new_amount, changed_by, note) VALUES (?,?,?,?)`
     ).run(oldAmount, amt, by || null, note || null);
+    // Synchronisation : le montant officiel est propagé à tous les
+    // chauffeurs actifs et véhicules actifs, pour que l'échéance journalière
+    // reflète immédiatement la nouvelle politique de versement.
+    database.prepare(`UPDATE drivers SET daily_target_amount=?, updated_at=datetime('now') WHERE deleted_at IS NULL`).run(amt);
+    database.prepare(`UPDATE vehicles SET daily_target_amount=?, updated_at=datetime('now') WHERE deleted_at IS NULL`).run(amt);
     return { oldAmount, newAmount: amt };
   });
   return tx();

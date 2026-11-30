@@ -4,6 +4,7 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const { scopeClause, inScope } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
 const { attribuerIdentifiant, libererIdentifiantParEntite } = require('../services/identifiants');
+const { getMontantActif } = require('../services/paymentAmounts');
 
 const router = express.Router();
 router.use(authenticate);
@@ -83,15 +84,23 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   try {
     // Attribution automatique d'un matricule CH unique via le pool centralisé
     // si l'utilisateur ne fournit pas de matricule.
+    // Montant : celui fourni, sinon le montant officiel central (pas de 0).
+    const central = getMontantActif(db);
+    const target = dailyTargetAmount !== undefined && dailyTargetAmount !== null && Number(dailyTargetAmount) > 0
+      ? Number(dailyTargetAmount)
+      : (central ? central.amount : 0);
     const info = db.prepare(
       `INSERT INTO drivers (matricule, last_name, first_name, phone, unit_id, vehicle_id, entry_date, daily_target_amount, observations)
        VALUES ('(auto)',?,?,?,?,?,?,?,?)`
     ).run(lastName, firstName, phone || null, unitIdFinal, vehicleId || null,
-      entryDate, dailyTargetAmount || 0, observations || null);
+      entryDate, target, observations || null);
     const driverId = info.lastInsertRowid;
-    const matriculeFinal = matricule && String(matricule).trim()
-      ? matricule
-      : attribuerIdentifiant(db, 'driver', driverId, `${lastName} ${firstName}`);
+    // Toujours enregistrer le matricule dans le pool centralisé :
+    // fourni explicitement (validation d'unicité) ou auto-généré.
+    const matriculeFinal = attribuerIdentifiant(
+      db, 'driver', driverId, `${lastName} ${firstName}`,
+      matricule && String(matricule).trim() ? matricule : null
+    );
     db.prepare('UPDATE drivers SET matricule=? WHERE id=?').run(matriculeFinal, driverId);
     // Si un véhicule est attribué, création de l'affectation historique.
     if (vehicleId) {

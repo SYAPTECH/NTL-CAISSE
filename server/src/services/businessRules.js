@@ -69,10 +69,18 @@ function resolveDailyTarget(db, driverId, vehicleId, dateStr) {
     }
   }
 
-  const global = db.prepare(
-    `SELECT value FROM settings WHERE key='global_daily_target'`
+  // En dernier recours : montant global centralisé défini par l'administrateur
+  // (payment_amount_settings) — sinon ancienne option settings.global_daily_target.
+  const central = db.prepare(
+    `SELECT amount FROM payment_amount_settings WHERE is_active=1 ORDER BY effective_at DESC LIMIT 1`
   ).get();
-  const amount = global ? parseFloat(global.value) : 0;
+  let amount = central ? central.amount : 0;
+  if (!amount) {
+    const global = db.prepare(
+      `SELECT value FROM settings WHERE key='global_daily_target'`
+    ).get();
+    amount = global ? parseFloat(global.value) : 0;
+  }
   return { amount, source: 'global' };
 }
 
