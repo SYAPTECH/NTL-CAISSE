@@ -134,6 +134,9 @@ router.post('/sessions/:id/close', requireRole('caissier', 'administrateur', 'di
   const closureStatus = difference === 0 ? 'cloturee' : 'ecarte';
 
   const tx = db.transaction(() => {
+    // Si une clôture existe déjà (après une réouverture), on la remplace pour
+    // permettre une nouvelle clôture — l'historique est tracé via l'audit.
+    db.prepare('DELETE FROM cash_closures WHERE cash_session_id=?').run(s.id);
     db.prepare(
       `INSERT INTO cash_closures (cash_session_id, expected_cash, counted_cash, electronic_total, total_declared, difference, note, closure_status, closed_by)
        VALUES (?,?,?,?,?,?,?,?,?)`
@@ -144,7 +147,7 @@ router.post('/sessions/:id/close', requireRole('caissier', 'administrateur', 'di
     audit(req.user, 'cloture_caisse', 'cash_session', s.id,
       { expectedCash, counted, electronicTotal, difference, closureStatus });
   });
-  const closureId = tx();
+  const closureId = db.prepare('SELECT id FROM cash_closures WHERE cash_session_id=?').get(s.id).id;
 
   // Alerte 3 : écart entre espèces théoriques et espèces comptées.
   if (difference !== 0) {
