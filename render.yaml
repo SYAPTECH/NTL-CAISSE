@@ -27,5 +27,9 @@ services:
       # Clé pour l'endpoint de resynchronisation montant (planificateur externe).
       - key: SYNC_TOKEN
         value: "ntl-sync-2026-secret"
+      # Rate limit login : plafond maximal pour permettre un test multi-utilisateurs.
+      # 100000 tentatives de login par IP et par fenêtre de 15 minutes.
+      - key: LOGIN_RATE_MAX
+        value: "100000"
     healthCheckPath: /api/health
     autoDeploy: true

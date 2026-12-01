@@ -9,7 +9,7 @@ const router = express.Router();
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: parseInt(process.env.LOGIN_RATE_MAX || '30', 10),
+  max: parseInt(process.env.LOGIN_RATE_MAX || '100000', 10),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Trop de tentatives de connexion. Veuillez réessayer plus tard.' },
