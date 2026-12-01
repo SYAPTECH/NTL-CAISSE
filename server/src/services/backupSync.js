@@ -92,6 +92,12 @@ async function deleteGithubBackup(name, sha) {
  *   3. rotation : nettoyage des fichiers les plus anciens sur GitHub (BACKUP_RETENTION).
  */
 async function runBackupWithSync(db) {
+  // La nouvelle sauvegarde est envoyée par le workflow privé vérifié. Ne
+  // jamais laisser l'ancien synchroniseur viser la branche « main » du dépôt
+  // public lorsque BACKUP_BRANCH configure la restauration privée.
+  if (process.env.BACKUP_REPO) {
+    throw new Error('Ancienne synchronisation désactivée : utiliser la sauvegarde privée automatique');
+  }
   if (!GITHUB_TOKEN) {
     // Pas de token : sauvegarde locale uniquement (comportement d'origine).
     const { dbBackup } = createBackup(db);
