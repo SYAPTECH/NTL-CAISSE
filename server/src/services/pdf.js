@@ -214,7 +214,7 @@ function reportPdf(title, columns, rows, meta) {
     if (doc.y > doc.page.height - 70) { doc.addPage(); }
     columns.forEach((c, i) => {
       let val = row[c.key];
-      // Méthode d'enregistrement du versement : libellé lisible de la méthode enregistrée.
+      // Méthode de versement : libellé lisible de la méthode enregistrée.
       if (c.key === 'method') val = fmtMethod(val);
       if (amountIdx.has(i)) {
         const num = Number(val);

@@ -196,7 +196,7 @@ export default function Payments() {
               { key: 'entity', label: 'Chauffeur / Véhicule', render: (p) => `${p.driver_matricule} ${p.driver_last_name} ${p.driver_first_name}${p.vehicle_registration ? ' · ' + p.vehicle_registration : ''}` },
               { key: 'payment_date', label: 'Date', render: (p) => fmtDateTime(p.payment_date) },
               { key: 'amount', label: 'Montant', render: (p) => fmtMoney(p.amount) },
-              { key: 'method', label: "Méthode d'enregistrement du versement", render: (p) => <Badge status="blue">{fmtMethod(p.payment_method)}</Badge> },
+              { key: 'method', label: "Méthode de versement", render: (p) => <Badge status="blue">{fmtMethod(p.payment_method)}</Badge> },
               { key: 'status', label: 'Statut', render: (p) => <Badge status={p.status} /> },
               { key: 'actions', label: '', render: (p) => (
                 <div className="flex">
@@ -241,9 +241,9 @@ export default function Payments() {
             <Field label="Montant (FCFA)"><input type="number" min="1" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
           </div>
           <div className="row">
-            <Field label="Méthode d'enregistrement du versement">
+            <Field label="Méthode de versement">
               <SelectSearch value={form.method} onChange={(v) => setForm({ ...form, method: v })}
-                placeholder="Méthode d'enregistrement du versement"
+                placeholder="Méthode de versement"
                 options={[
                   { value: 'especes', label: 'Espèces' },
                   { value: 'wave', label: 'Wave' },
@@ -272,7 +272,7 @@ export default function Payments() {
             <div><b>Chauffeur :</b> {detail.driver_matricule} {detail.driver_last_name} {detail.driver_first_name}</div>
             <div><b>Véhicule :</b> {detail.vehicle_registration || '—'}</div>
             <div><b>Montant :</b> {fmtMoney(detail.amount)}</div>
-            <div><b>Méthode d'enregistrement du versement :</b> {fmtMethod(detail.payment_method)}</div>
+            <div><b>Méthode de versement :</b> {fmtMethod(detail.payment_method)}</div>
             <div><b>Référence :</b> {detail.transaction_ref || '—'}</div>
             <div><b>Statut :</b> <Badge status={detail.status} /></div>
             <div><b>Note :</b> {detail.note || '—'}</div>

@@ -11,6 +11,8 @@ const ALERT_TYPES = [
   'changement_affectation',
   'rapport_journalier',
   'paiement_electronique_verification',
+  'versement_rejete',
+  'autorisation_versement_exceptionnel',
 ];
 
 function createAlert(db, {
@@ -44,6 +46,32 @@ function alertElectronicVerification(db, payment, assignedTo) {
     message: `Le versement ${payment.receipt_number} (${payment.payment_method}) de ${payment.amount} FCFA doit être vérifié : aucune vérification automatique n'a été effectuée.`,
     entityType: 'payment', entityId: payment.id, unitId: payment.unit_id,
     priority: 'eleve', assignedTo,
+  });
+}
+
+// Alerte de rejet : le caissier est informé immédiatement qu'un versement a été
+// rejeté par le responsable financier / administrateur, avec le motif.
+function alertRejet(db, payment, reason, assignedTo) {
+  createAlert(db, {
+    type: 'versement_rejete',
+    title: 'Versement rejeté',
+    message: `Le versement ${payment.receipt_number} de ${payment.amount} FCFA a été rejeté : ${reason}. Le caissier peut corriger et soumettre à nouveau le versement.`,
+    entityType: 'payment', entityId: payment.id, unitId: payment.unit_id,
+    priority: 'eleve', assignedTo,
+  });
+}
+
+// Notification d'autorisation de versement exceptionnel : le caissier de
+// remplacement est informé qu'un chauffeur d'une autre unité est autorisé à
+// encaisser auprès de lui.
+function alertExceptionRemplacement(db, authorization) {
+  createAlert(db, {
+    type: 'autorisation_versement_exceptionnel',
+    title: 'Autorisation de versement exceptionnel',
+    message: `Le chauffeur ${authorization.driver_last_name || authorization.driver_id} (unité ${authorization.origin_unit_id}) est autorisé à effectuer son versement auprès de vous. Motif : ${authorization.reason}.`,
+    entityType: 'payment_exception_authorization', entityId: authorization.id,
+    unitId: authorization.replacement_unit_id,
+    priority: 'eleve', assignedTo: authorization.replacement_cashier_id,
   });
 }
 
@@ -143,5 +171,5 @@ function runSupervisionJob(db) {
 
 module.exports = {
   ALERT_TYPES, createAlert, alertPendingValidation, alertElectronicVerification,
-  alertRestRequest, alertAssignmentChange, alertRetard, alertCashVariance, runSupervisionJob,
+  alertRestRequest, alertAssignmentChange, alertRetard, alertCashVariance, alertRejet, alertExceptionRemplacement, runSupervisionJob,
 };

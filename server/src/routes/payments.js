@@ -7,7 +7,7 @@ const config = require('../config');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { audit, nextReceiptNumber, refreshCollectionStatus, generateDailyCollections } = require('../services/businessRules');
-const { alertPendingValidation, alertElectronicVerification } = require('../services/alerts');
+const { alertPendingValidation, alertElectronicVerification, alertRejet } = require('../services/alerts');
 
 const router = express.Router();
 router.use(authenticate);
@@ -141,7 +141,7 @@ router.get('/export/xlsx', async (req, res) => {
     { key: 'unit_name', header: 'Unité', width: 14 },
     { key: 'cashier_name', header: 'Caissier', width: 18 },
     { key: 'amount', header: 'Montant (FCFA)', width: 16 },
-    { key: 'payment_method', header: "Méthode d'enregistrement du versement", width: 20 },
+    { key: 'payment_method', header: "Méthode de versement", width: 20 },
     { key: 'status', header: 'Statut', width: 20 },
     { key: 'transaction_ref', header: 'Réf. transaction', width: 20 },
   ], enriched);
@@ -412,6 +412,10 @@ router.post('/:id/reject', authenticate, (req, res) => {
     audit(req.user, 'rejet_versement', 'payment', p.id, { reason, receiptNumber: p.receipt_number });
   });
   tx();
+  // Notification immédiate au caissier : le versement a été rejeté, avec motif.
+  try {
+    alertRejet(db, p, reason, p.cashier_id);
+  } catch (e) { /* alerte non critique */ }
   res.json({ ok: true, status: 'rejete' });
 });
 

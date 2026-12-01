@@ -13,16 +13,23 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const { scopeProfile } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
 const exceptions = require('../services/exceptions');
+const { alertExceptionRemplacement } = require('../services/alerts');
 
 const router = express.Router();
 router.use(authenticate);
 
-// Liste des autorisations (isolement par unité).
+// Liste des autorisations (isolement par unité + droit du caissier de remplacement).
 router.get('/', (req, res) => {
   const db = getDb();
   const p = scopeProfile(req.user);
   const opts = { ...req.query };
-  if (!p.global && p.unitId != null) opts.unitId = p.unitId;
+  // Un caissier de remplacement voit les autorisations qui le concernent, même
+  // si l'unité d'origine est différente.
+  if (req.user.role_code === 'caissier') {
+    opts.replacementCashierId = req.user.id;
+  } else if (!p.global && p.unitId != null) {
+    opts.unitId = p.unitId;
+  }
   res.json({ autorisations: exceptions.lister(db, opts) });
 });
 
@@ -64,6 +71,20 @@ router.post('/', requireRole('responsable_unite', 'administrateur', 'direction',
     audit(req.user, 'autorisation_exceptionnelle', 'payment_exception_authorization', result.id, {
       driverId, replacementCashierId, reason,
     });
+    // Notification immédiate au caissier de remplacement.
+    try {
+      const replacement = db.prepare('SELECT * FROM users WHERE id=?').get(replacementCashierId);
+      alertExceptionRemplacement(db, {
+        ...result,
+        reason,
+        driver_last_name: `${driver.last_name} ${driver.first_name}`,
+        driver_id: driver.id,
+        origin_unit_id: driver.unit_id,
+        replacement_unit_id: replacement ? replacement.unit_id : null,
+        replacement_cashier_id: replacementCashierId,
+        replacement_cashier_name: replacement ? replacement.full_name : null,
+      });
+    } catch (e) { /* alerte non critique */ }
     res.status(201).json({ ok: true, autorisation: result });
   } catch (e) {
     res.status(400).json({ error: e.message });

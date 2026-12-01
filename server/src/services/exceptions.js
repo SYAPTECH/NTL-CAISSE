@@ -14,10 +14,11 @@ const { getDb } = require('../db/database');
 
 function lister(db, opts = {}) {
   const database = db || getDb();
-  const { unitId, driverId, status } = opts;
+  const { unitId, driverId, status, replacementCashierId } = opts;
   const where = [];
   const args = [];
-  if (unitId) { where.push('a.origin_unit_id = ?'); args.push(unitId); }
+  if (replacementCashierId) { where.push('a.replacement_cashier_id = ?'); args.push(replacementCashierId); }
+  else if (unitId) { where.push('a.origin_unit_id = ?'); args.push(unitId); }
   if (driverId) { where.push('a.driver_id = ?'); args.push(driverId); }
   if (status) { where.push('a.status = ?'); args.push(status); }
   const clause = where.length ? 'WHERE ' + where.join(' AND ') : '';

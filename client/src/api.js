@@ -73,7 +73,7 @@ export const fmtMoney = (v) => new Intl.NumberFormat('fr-FR').format(Number(v ||
 export const fmtDate = (v) => (v || '—').slice(0, 10);
 export const fmtDateTime = (v) => (v || '—').replace('T', ' ').slice(0, 19);
 
-// Méthode d'enregistrement du versement : affichage lisible de la méthode
+// Méthode de versement : affichage lisible de la méthode
 // réellement enregistrée (code de base → libellé). La valeur stockée en base
 // n'est jamais modifiée — seul l'affichage est normalisé.
 export const fmtMethod = (m) => ({
