@@ -8,8 +8,9 @@
 # deploys avaient pour déclencheur « api » = manuel), les pushs ne déclenchent
 # rien. Ce workflow garantit un deploy automatique et indépendant du webhook.
 #
-# Variables/secrets à configurer dans le repo (Settings → Secrets) :
-#   RENDER_API_KEY   → clé d'API Render (token d'accès au compte Render)
+# Variables d'environnement à configurer dans le repo (Settings → Environments
+# → Production → Actions variables) :
+#   RENDER_API_KEY    → clé d'API Render (token d'accès au compte Render)
 #   RENDER_SERVICE_ID → identifiant du service Render (srv-...)
 # ============================================================
 name: Déployer sur Render
@@ -27,8 +28,8 @@ jobs:
         run: |
           set -e
           echo "Déclenchement du deploy Render pour ${{ github.sha }}..."
-          RESP=$(curl -s -X POST "https://api.render.com/v1/services/${{ secrets.RENDER_SERVICE_ID }}/deploys" \
-            -H "Authorization: Bearer ${{ secrets.RENDER_API_KEY }}" \
+          RESP=$(curl -s -X POST "https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}/deploys" \
+            -H "Authorization: Bearer ${{ vars.RENDER_API_KEY }}" \
             -H "Accept: application/json")
           echo "Réponse Render: $RESP"
           DEPLOY_ID=$(echo "$RESP" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).id||'')}catch(e){console.log('')}})")
@@ -40,8 +41,8 @@ jobs:
 
           # Attendre la fin du deploy (max 10 min).
           for i in $(seq 1 60); do
-            STATUS=$(curl -s "https://api.render.com/v1/services/${{ secrets.RENDER_SERVICE_ID }}/deploys/$DEPLOY_ID" \
-              -H "Authorization: Bearer ${{ secrets.RENDER_API_KEY }}" \
+            STATUS=$(curl -s "https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}/deploys/$DEPLOY_ID" \
+              -H "Authorization: Bearer ${{ vars.RENDER_API_KEY }}" \
               -H "Accept: application/json" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).status)}catch(e){console.log('?')}})")
             echo "[$i] statut deploy : $STATUS"
             if [ "$STATUS" = "live" ] || [ "$STATUS" = "build_failed" ] || [ "$STATUS" = "deploy_failed" ]; then
