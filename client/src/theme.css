@@ -487,6 +487,19 @@ td, th { padding: 9px 10px; }
 }
 
 /* ============================ LOGIN ============================ */
+@media (min-width: 1024px) {
+  /* Sur écrans larges (PC / laptop), décaler légèrement la fenêtre de connexion
+     vers la droite afin de laisser la Suzuki Celerio bleue entièrement visible. */
+  .login-page {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+  }
+  .login-frame {
+    margin-left: min(max(calc(54.5% + 2px), calc(69% - 212px)), calc(100% - 440px));
+    margin-right: 0;
+  }
+}
 @media (max-width: 1023px) {
   .login-page { background-attachment: scroll; padding: 16px; }
   .login-frame { max-width: 420px; }

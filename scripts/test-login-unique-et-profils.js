@@ -121,6 +121,7 @@ async function doLogin(page, username, password) {
     console.log('\n--- A. Vérification responsive (PC / Tablette / Téléphone) & éléments UI ---');
     const viewports = [
       { name: 'Ordinateur 1920x1080', width: 1920, height: 1080, shot: '/tmp/verify-login-desktop.png' },
+      { name: 'Laptop 1366x768', width: 1366, height: 768, shot: '/tmp/verify-login-laptop.png' },
       { name: 'Tablette 768x1024', width: 768, height: 1024, shot: '/tmp/verify-login-tablet.png' },
       { name: 'Téléphone 375x812', width: 375, height: 812, shot: '/tmp/verify-login-mobile.png' },
     ];
@@ -136,10 +137,20 @@ async function doLogin(page, username, password) {
       assert(bgStatus === 200, `[${vp.name}] Image de fond chargée HTTP 200`, `status=${bgStatus}`);
       await verifySingleLoginDOM(page, vp.name);
 
-      // Vérifier le centrage horizontal du cadre .login-frame
+      // Vérifier le placement horizontal du cadre .login-frame :
+      //  - sur écrans >= 1024px : décalé vers la droite au-delà de la Suzuki Celerio bleue (> 53.5% de la largeur) ;
+      //  - sur tablette/mobile < 1024px : centré horizontalement.
       const box = await page.locator('.login-frame').boundingBox();
-      const centerDelta = Math.abs((box.x + box.width / 2) - vp.width / 2);
-      assert(centerDelta <= 2, `[${vp.name}] Fenêtre parfaitement centrée horizontalement`, `delta=${centerDelta}px`);
+      if (vp.width >= 1024) {
+        assert(
+          box.x >= vp.width * 0.535 && box.x + box.width <= vp.width - 16,
+          `[${vp.name}] Fenêtre décalée à droite sans masquer la Celerio bleue`,
+          `x=${Math.round(box.x)}..${Math.round(box.x + box.width)} sur ${vp.width}px`
+        );
+      } else {
+        const centerDelta = Math.abs((box.x + box.width / 2) - vp.width / 2);
+        assert(centerDelta <= 2, `[${vp.name}] Fenêtre parfaitement centrée horizontalement`, `delta=${centerDelta}px`);
+      }
 
       if (vp.width === 1920) {
         // Tester l'option afficher/masquer le mot de passe
