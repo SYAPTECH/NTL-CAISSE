@@ -14,6 +14,7 @@ const charges = require('../services/charges');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
 
 // Catégories disponibles (liste déroulante).
 router.get('/categories', (req, res) => {

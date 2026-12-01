@@ -222,14 +222,14 @@ if (isDemo) {
 
 // ---------------------------------------------------------------- montant de versement centralisé
 // Un montant officiel (FCFA) s'applique à tous les chauffeurs/véhicules.
-db.prepare(
-  `INSERT INTO payment_amount_settings (amount, currency, is_active, effective_at, updated_by, updated_at)
-   VALUES (30000, 'FCFA', 1, datetime('now'), ?, datetime('now'))`
-).run(userIds.admin);
-db.prepare(
-  `INSERT INTO payment_amount_history (old_amount, new_amount, changed_by, note)
-   VALUES (NULL, 30000, ?, 'Montant initial de démonstration')`
-).run(userIds.admin);
+if (!db.prepare(`SELECT 1 FROM payment_amount_settings WHERE is_active=1`).get()) {
+  db.transaction(() => {
+    db.prepare(`INSERT INTO payment_amount_settings (amount, currency, is_active, effective_at, updated_by, updated_at)
+      VALUES (30000, 'FCFA', 1, datetime('now'), ?, datetime('now'))`).run(userIds.admin);
+    db.prepare(`INSERT INTO payment_amount_history (old_amount, new_amount, changed_by, note)
+      VALUES (NULL, 30000, ?, 'Montant initial de démonstration')`).run(userIds.admin);
+  })();
+}
 
 console.log(`Seed terminé. Données ${isDemo ? 'DÉMONSTRATION' : 'principales'} injectées.`);
 console.log('Comptes : admin/Admin@ntl!2026, direction/Direction@ntl!2026, financier/Financier@ntl!2026,');

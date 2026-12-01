@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api, apiDownload, fmtMoney, fmtDateTime, fmtMethod } from '../api.js';
-import { enqueueOfflinePayment, syncOfflineQueue, getQueueCount, startAutoSync } from '../offline.js';
+import { enqueueOfflinePayment, syncOfflineQueue, getQueueCount, getLegacyQueueCount, startAutoSync } from '../offline.js';
 import { Card, Modal, Field, Table, Badge, useAsync, Autocomplete, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
@@ -36,7 +36,7 @@ export default function Payments() {
     setLoading(true);
     try {
       const [s, list] = await Promise.all([
-        api('GET', `/payments/stats?date=${filters.date}`),
+        user.permissions?.['dashboard.statistics'] === false ? Promise.resolve(null) : api('GET', `/payments/stats?date=${filters.date}`),
         api('GET', `/payments?date=${filters.date}&status=${filters.status}&unitId=${filters.unitId}`),
       ]);
       setStats(s); setRows(list);
@@ -54,6 +54,7 @@ export default function Payments() {
       setMsg('Veuillez sélectionner un véhicule dans les suggestions (ou laisser vide)');
       return;
     }
+    if (!Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0) { setMsg('Le montant doit être strictement positif'); return; }
     const body = {
       driverId: Number(form.driverId),
       vehicleId: form.vehicleId ? Number(form.vehicleId) : null,
@@ -65,7 +66,8 @@ export default function Payments() {
     };
     try {
       if (form.isOffline) {
-        const ref = enqueueOfflinePayment({
+        if (!isCashier) throw new Error('La saisie hors ligne est réservée aux caissiers');
+        const ref = await enqueueOfflinePayment(user.id, {
           ...body,
           payment_date: body.paymentDate,
           payment_time: new Date().toTimeString().slice(0, 8),
@@ -82,20 +84,23 @@ export default function Payments() {
         setMsg('Versement enregistre — 1ere validation necessaire');
         setForm(null);
       }
-      load();
+      if (!form.isOffline) load();
     } catch (e) { setMsg(e.message); }
   };
 
-  // Synchronisation automatique au retour d'Internet + indicateur de file.
+  // Les erreurs de synchronisation restent visibles et la file est conservée.
+  const reportSync = (r) => {
+    if (r.error) setMsg('Synchronisation impossible : ' + r.error + ' — opérations conservées sur cet appareil.');
+    else if (r.results?.some(x => !x.ok)) setMsg('Certaines opérations restent en attente : ' + r.results.filter(x => !x.ok).map(x => x.error).join(' ; '));
+    else if (r.synced > 0) { setMsg('Synchronisation confirmée par le serveur : ' + r.synced + ' opération(s).'); load(); }
+  };
   React.useEffect(() => {
-    return startAutoSync((r) => {
-      if (r.synced > 0) {
-        setMsg('Synchronisation réussie : ' + r.synced + ' operation(s) hors ligne envoyee(s)');
-        load();
-      }
-    });
-  }, []);
-  const pendingCount = getQueueCount();
+    if (!isCashier) return;
+    return startAutoSync(user.id, reportSync);
+  }, [user.id, isCashier]);
+  let pendingCount = 0, legacyCount = 0, queueError = '';
+  try { pendingCount = getQueueCount(user.id); legacyCount = getLegacyQueueCount(); }
+  catch (e) { queueError = e.message; }
 
   const validate = async (p, step) => {
     try {
@@ -150,15 +155,16 @@ export default function Payments() {
 
   return (
     <div>
+      {(legacyCount > 0 || queueError) && <div className="alert warn">{queueError || `Ancienne file hors ligne sans propriétaire (${legacyCount}) conservée sur cet appareil ; contactez un administrateur avant toute réattribution.`}</div>}
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
       <Card title="Versements des recettes" actions={
         <div className="flex">
           {pendingCount > 0 && (
-            <button className="btn secondary sm" onClick={() => syncOfflineQueue().then((r) => { if (r.synced) { setMsg('Synchronisation : ' + r.synced + ' envoyee(s)'); load(); } })}>
+            <button className="btn secondary sm" onClick={() => syncOfflineQueue(user.id).then(reportSync).catch((e) => reportSync({error:e.message}))}>
               ↻ Synchroniser hors ligne ({pendingCount})
             </button>
           )}
-          {!isReadOnly && <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Enregistrer</button>}
+          {!isReadOnly && user.permissions?.['payments.create'] !== false && <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Enregistrer</button>}
           <button className="btn secondary" onClick={() => apiDownload(`/payments/export/xlsx?date=${filters.date}&status=${filters.status}&unitId=${filters.unitId}`, `versements-${filters.date}.xlsx`)}>📊 Export Excel</button>
         </div>
       }>
@@ -201,10 +207,10 @@ export default function Payments() {
               { key: 'actions', label: '', render: (p) => (
                 <div className="flex">
                   <button className="btn secondary sm" onClick={() => setDetail(p)}>Détail</button>
-                  {isCashier && p.status === 'enregistre' && <button className="btn success sm" onClick={() => validate(p, 'caissier')}>Valider caisse</button>}
-                  {isFinance && p.status === 'en_attente_validation' && <button className="btn success sm" onClick={() => validate(p, 'finance')}>Valider définitif</button>}
-                  {isFinance && (p.status === 'enregistre' || p.status === 'valide_caissier') && <button className="btn danger sm" onClick={() => setReject(p)}>Rejeter</button>}
-                  {isCashier && p.status === 'rejete' && <button className="btn secondary sm" onClick={() => correct(p)}>Corriger</button>}
+                  {isCashier && user.permissions?.['payments.create'] !== false && p.status === 'enregistre' && <button className="btn success sm" onClick={() => validate(p, 'caissier')}>Valider caisse</button>}
+                  {isFinance && user.permissions?.['payments.financial_validation'] !== false && p.status === 'en_attente_validation' && <button className="btn success sm" onClick={() => validate(p, 'finance')}>Valider définitif</button>}
+                  {isFinance && user.permissions?.['payments.financial_validation'] !== false && (p.status === 'enregistre' || p.status === 'valide_caissier') && <button className="btn danger sm" onClick={() => setReject(p)}>Rejeter</button>}
+                  {isCashier && user.permissions?.['payments.update'] !== false && p.status === 'rejete' && <button className="btn secondary sm" onClick={() => correct(p)}>Corriger</button>}
                 </div>
               ) },
             ]}
@@ -254,7 +260,7 @@ export default function Payments() {
             <Field label="Référence (facultatif)"><input value={form.reference || ''} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
           </div>
           <Field label="Commentaire"><input value={form.note || ''} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
-          <label className="checkbox"><input type="checkbox" checked={form.isOffline} onChange={(e) => setForm({ ...form, isOffline: e.target.checked })} /> Capturé hors ligne (synchronisation ultérieure)</label>
+          {isCashier && <label className="checkbox"><input type="checkbox" checked={form.isOffline} onChange={(e) => setForm({ ...form, isOffline: e.target.checked })} /> Capturé hors ligne (non confirmé par le serveur ; synchronisation ultérieure)</label>}
         </Modal>
       )}
 

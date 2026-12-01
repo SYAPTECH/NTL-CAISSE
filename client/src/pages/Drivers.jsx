@@ -13,8 +13,16 @@ export default function Drivers() {
   const [vehicles, setVehicles] = useState([]);
   const list = useAsync(() => api('GET', '/drivers'), []);
   const [filterUnit, setFilterUnit] = useState('');
+  React.useEffect(() => {
+    const refresh = () => { if (navigator.onLine && document.visibilityState === 'visible') list.reload(); };
+    window.addEventListener('online', refresh); window.addEventListener('focus', refresh);
+    const timer = window.setInterval(refresh, 15000);
+    return () => { window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); window.clearInterval(timer); };
+  }, [list.reload]);
   const [q, setQ] = useState('');
   const [form, setForm] = useState(null);
+  const [officialAmount, setOfficialAmount] = useState(null);
+  React.useEffect(() => { const refresh = () => api('GET', '/admin/montants').then(r => setOfficialAmount(r.montant?.amount ?? null)).catch(() => {}); refresh(); window.addEventListener('online', refresh); window.addEventListener('focus', refresh); return () => { window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); }; }, []);
   const [detail, setDetail] = useState(null);
   const [msg, setMsg] = useState('');
 
@@ -59,7 +67,7 @@ export default function Drivers() {
   return (
     <div>
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
-      <Card title="Chauffeurs" actions={canManage ? <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Ajouter</button> : null}>
+      <Card title="Chauffeurs" actions={canManage && user.permissions?.['drivers.create'] !== false ? <button className="btn" onClick={() => setForm({ ...emptyForm, dailyTargetAmount: officialAmount ?? '' })}>+ Ajouter</button> : null}>
         <div className="toolbar">
           <SelectSearch value={filterUnit} onChange={(v) => setFilterUnit(v)} placeholder="Filtrer par unité"
             options={isRestricted
@@ -79,10 +87,10 @@ export default function Drivers() {
             { key: 'status', label: 'Statut', render: (d) => <Badge status={d.status === 'actif' ? 'actif' : 'inactif_'} /> },
             { key: 'actions', label: '', render: (d) => (
               <div className="flex">
-                <button className="btn secondary sm" onClick={() => setDetail(d)}>Historique</button>
-                {canManage && <button className="btn secondary sm" onClick={() => setForm({ ...d, unitId: d.unit_id || '', vehicleId: d.vehicle_id || '', dailyTargetAmount: d.daily_target_amount || '' })}>Modifier</button>}
-                {canManage && <button className="btn secondary sm" onClick={() => toggleStatus(d)}>{d.status === 'actif' ? 'Désactiver' : 'Réactiver'}</button>}
-                {canManage && <button className="btn danger sm" onClick={() => setDelTarget(d)}>Supprimer</button>}
+                {user.permissions?.['history.view'] !== false && <button className="btn secondary sm" onClick={() => setDetail(d)}>Historique</button>}
+                {canManage && user.permissions?.['drivers.update'] !== false && <button className="btn secondary sm" onClick={() => setForm({ ...d, unitId: d.unit_id || '', vehicleId: d.vehicle_id || '', dailyTargetAmount: d.daily_target_amount || '', targetException: !!d.target_exception })}>Modifier</button>}
+                {canManage && user.permissions?.['drivers.update'] !== false && <button className="btn secondary sm" onClick={() => toggleStatus(d)}>{d.status === 'actif' ? 'Désactiver' : 'Réactiver'}</button>}
+                {canManage && user.permissions?.['drivers.delete'] !== false && <button className="btn danger sm" onClick={() => setDelTarget(d)}>Supprimer</button>}
               </div>
             ) },
           ]}
@@ -109,12 +117,12 @@ export default function Drivers() {
             <Field label="Véhicule"><SelectSearch value={form.vehicleId} onChange={(v) => setForm({ ...form, vehicleId: v })}
               placeholder="Rechercher un véhicule (immatriculation, marque, modèle)"
               options={[{ value: '', label: '—' }, ...vehicles.map((v) => ({ value: v.id, label: `${v.registration} — ${v.brand} ${v.model}` }))]} /></Field>
-            <Field label="Recette journalière (FCFA)"><input type="number" value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
+            <Field label="Recette journalière (FCFA)"><input type="number" readOnly={officialAmount != null && !form.targetException} value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
           </div>
           {form.id && (
             <label className="field" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0', fontSize: 13 }}>
               <input type="checkbox" checked={!!form.targetException}
-                onChange={(e) => setForm({ ...form, targetException: e.target.checked })} />
+                onChange={(e) => setForm({ ...form, targetException: e.target.checked, dailyTargetAmount: !e.target.checked && officialAmount != null ? officialAmount : form.dailyTargetAmount })} />
               <span>Montant exceptionnel — <b>protégé</b> des synchronisations générales (ne sera pas écrasé)</span>
             </label>
           )}

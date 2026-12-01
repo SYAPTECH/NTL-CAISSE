@@ -7,6 +7,8 @@ const { buildWorkbook, workbookBuffer } = require('../services/excel');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('reports'));
 
 // Définitions des rapports : chaque type a une requête SQL + des colonnes.
 const REPORT_TYPES = {

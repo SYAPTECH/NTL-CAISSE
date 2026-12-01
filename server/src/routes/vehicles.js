@@ -8,6 +8,8 @@ const { getMontantActif } = require('../services/paymentAmounts');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('vehicles'));
 
 // Marques/modèles suggérés (NTL GESTION CAISSE) — liste déroulante + saisie libre.
 const MARQUES_MODELES = [

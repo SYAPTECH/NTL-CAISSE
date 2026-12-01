@@ -72,6 +72,9 @@ const NAV = [
   ]},
 ];
 
+const NAV_PERMISSION = { '/':'dashboard.view', '/drivers':'drivers.view', '/vehicles':'vehicles.view', '/payments':'payments.view', '/cash':'cash.view', '/reports':'reports.view', '/documents':'reports.view', '/audit':'history.view', '/assignments':'history.view', '/users':'units.managers.view', '/settings':'settings.manage' };
+function maySee(user, item) { const p = NAV_PERMISSION[item.to]; return item.roles.includes(user.role_code) && (!p || user.permissions?.[p] !== false); }
+
 const ROLE_LABELS = {
   administrateur: 'Administrateur',
   direction: 'DEX — Directeur d\'Exploitation',
@@ -93,7 +96,7 @@ function Layout({ user, onLogout, children }) {
   }, [theme]);
 
   const isPdg = user.role_code === 'pdg';
-  const items = NAV.flatMap((g) => g.items).filter((it) => it.roles.includes(user.role_code));
+  const items = NAV.flatMap((g) => g.items).filter((it) => maySee(user, it));
   const current = items.find((it) => it.to === location.pathname) || { label: 'NTL GESTION CAISSE' };
 
   return (
@@ -110,10 +113,10 @@ function Layout({ user, onLogout, children }) {
           </div>
         </div>
         <nav className="nav">
-          {NAV.filter((g) => g.items.some((it) => it.roles.includes(user.role_code))).map((g) => (
+          {NAV.filter((g) => g.items.some((it) => maySee(user, it))).map((g) => (
             <div className="nav-group" key={g.group}>
               <div className="group-title">{g.group}</div>
-              {g.items.filter((it) => it.roles.includes(user.role_code)).map((it) => (
+              {g.items.filter((it) => maySee(user, it)).map((it) => (
                 <Link
                   key={it.to}
                   to={it.to}
@@ -176,6 +179,15 @@ export default function App() {
       .catch(() => { clearTokens(); setUser(null); setLoading(false); });
   }, []);
 
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    const refresh = () => { if (navigator.onLine && document.visibilityState === 'visible') api('GET', '/auth/me').then(u => { if (active) setUser(u); }).catch(() => {}); };
+    window.addEventListener('online', refresh); window.addEventListener('focus', refresh);
+    const timer = window.setInterval(refresh, 15000);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); };
+  }, [user?.id]);
+
   const onLogout = async () => {
     try { await api('POST', '/auth/logout', { refreshToken: localStorage.getItem('ntl_refresh') }); } catch (e) { /* ignore */ }
     clearTokens();
@@ -214,8 +226,8 @@ export default function App() {
   const navRolesByPath = Object.fromEntries(NAV.flatMap((g) => g.items.map((it) => [it.to, it.roles])));
   const guard = (path, element) => {
     const allowed = navRolesByPath[path];
-    if (allowed && !allowed.includes(user.role_code)) {
-      return <Navigate to="/" replace />;
+    if ((allowed && !allowed.includes(user.role_code)) || (NAV_PERMISSION[path] && user.permissions?.[NAV_PERMISSION[path]] === false)) {
+      return <div className="card">Accès non autorisé pour votre compte.</div>;
     }
     return element;
   };
@@ -224,7 +236,7 @@ export default function App() {
     <AuthCtx.Provider value={{ user, setUser }}>
       <Layout user={user} onLogout={onLogout}>
         <Routes>
-          <Route path="/" element={<Dashboard />} />
+          <Route path="/" element={guard('/', <Dashboard />)} />
           <Route path="/drivers" element={guard('/drivers', <Drivers />)} />
           <Route path="/vehicles" element={guard('/vehicles', <Vehicles />)} />
           <Route path="/assignments" element={guard('/assignments', <Assignments />)} />

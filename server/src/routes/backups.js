@@ -32,6 +32,7 @@ router.post('/sync', async (req, res) => {
 });
 
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
 
 // Sauvegarde immédiate (administrateur).
 router.post('/', requireRole('administrateur'), (req, res) => {

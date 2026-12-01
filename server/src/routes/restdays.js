@@ -8,6 +8,7 @@ const { generateDailyCollections } = require('../services/businessRules');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
 
 // ---------------------------------------------------------------- jours de repos
 // Liste (passés + à venir) avec filtres

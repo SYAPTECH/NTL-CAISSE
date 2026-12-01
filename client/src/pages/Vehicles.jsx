@@ -25,8 +25,16 @@ export default function Vehicles() {
   const list = useAsync(() => api('GET', '/vehicles'), []);
   const [catalog, setCatalog] = useState({ marques_modeles: [], types: TYPES });
   const [units, setUnits] = useState([]);
+  React.useEffect(() => {
+    const refresh = () => { if (navigator.onLine && document.visibilityState === 'visible') list.reload(); };
+    window.addEventListener('online', refresh); window.addEventListener('focus', refresh);
+    const timer = window.setInterval(refresh, 15000);
+    return () => { window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); window.clearInterval(timer); };
+  }, [list.reload]);
   const [q, setQ] = useState('');
   const [form, setForm] = useState(null);
+  const [officialAmount, setOfficialAmount] = useState(null);
+  React.useEffect(() => { const refresh = () => api('GET', '/admin/montants').then(r => setOfficialAmount(r.montant?.amount ?? null)).catch(() => {}); refresh(); window.addEventListener('online', refresh); window.addEventListener('focus', refresh); return () => { window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); }; }, []);
   const [detail, setDetail] = useState(null);
   const [msg, setMsg] = useState('');
 
@@ -100,7 +108,7 @@ export default function Vehicles() {
   return (
     <div>
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
-      <Card title="Parc automobile" actions={canManage ? <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Ajouter</button> : null}>
+      <Card title="Parc automobile" actions={canManage && user.permissions?.['vehicles.create'] !== false ? <button className="btn" onClick={() => setForm({ ...emptyForm, dailyTargetAmount: officialAmount ?? '' })}>+ Ajouter</button> : null}>
         <div className="toolbar">
           <input placeholder="Recherche (immatriculation, marque, modèle)" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 340 }} />
         </div>
@@ -116,9 +124,9 @@ export default function Vehicles() {
             { key: 'status', label: 'Statut', render: (v) => <Badge status={v.status} /> },
             { key: 'actions', label: '', render: (v) => (
               <div className="flex">
-                <button className="btn secondary sm" onClick={() => setDetail(v)}>Historique</button>
-                {canManage && <button className="btn secondary sm" onClick={() => setForm({ ...v, unitId: v.unit_id || '', dailyTargetAmount: v.daily_target_amount || '' })}>Modifier</button>}
-                {canManage && <button className="btn danger sm" onClick={() => setDelTarget(v)}>Supprimer</button>}
+                {user.permissions?.['history.view'] !== false && <button className="btn secondary sm" onClick={() => setDetail(v)}>Historique</button>}
+                {canManage && user.permissions?.['vehicles.update'] !== false && <button className="btn secondary sm" onClick={() => setForm({ ...v, unitId: v.unit_id || '', dailyTargetAmount: v.daily_target_amount || '', targetException: !!v.target_exception })}>Modifier</button>}
+                {canManage && user.permissions?.['vehicles.delete'] !== false && <button className="btn danger sm" onClick={() => setDelTarget(v)}>Supprimer</button>}
               </div>
             ) },
           ]}
@@ -214,12 +222,12 @@ export default function Vehicles() {
                   { value: 'hors_service', label: 'Hors service' },
                 ]} />
             </Field>
-            <Field label="Recette journalière (FCFA)"><input type="number" value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
+            <Field label="Recette journalière (FCFA)"><input type="number" readOnly={officialAmount != null && !form.targetException} value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
           </div>
           {form.id && (
             <label className="field" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0', fontSize: 13 }}>
               <input type="checkbox" checked={!!form.targetException}
-                onChange={(e) => setForm({ ...form, targetException: e.target.checked })} />
+                onChange={(e) => setForm({ ...form, targetException: e.target.checked, dailyTargetAmount: !e.target.checked && officialAmount != null ? officialAmount : form.dailyTargetAmount })} />
               <span>Montant exceptionnel — <b>protégé</b> des synchronisations générales (ne sera pas écrasé)</span>
             </label>
           )}

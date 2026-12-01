@@ -17,6 +17,7 @@ const { alertExceptionRemplacement } = require('../services/alerts');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
 
 // Liste des autorisations (isolement par unité + droit du caissier de remplacement).
 router.get('/', (req, res) => {

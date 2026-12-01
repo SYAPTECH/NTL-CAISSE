@@ -4,6 +4,7 @@ const { authenticate } = require('../middleware/auth');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
 
 // Permissions : filtre les alertes selon le rôle de l'utilisateur.
 function scopeWhere(user) {

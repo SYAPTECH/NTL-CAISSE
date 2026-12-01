@@ -1,10 +1,20 @@
 import React, { useState } from 'react';
 import { api, fmtDateTime } from '../api.js';
+import { useAuth } from '../App.jsx';
 import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 
 const empty = { username: '', password: '', fullName: '', email: '', role: 'caissier', unitId: '', numCaisse: '', mustChangePassword: true };
 
 export default function Users() {
+  const { user } = useAuth();
+  const [permPanel, setPermPanel] = useState(null);
+  const [permBusy, setPermBusy] = useState(false);
+  const openPermissions = async (u) => { try { setPermPanel(await api('GET', `/users/${u.id}/permissions`)); } catch(e) { setMsg(e.message); } };
+  const savePermissions = async () => {
+    setPermBusy(true);
+    try { await api('PUT', `/users/${permPanel.user.id}/permissions`, { permissions: Object.fromEntries(permPanel.permissions.map(p => [p.code, p.allowed])) }); setMsg('Autorisations enregistrées et appliquées'); setPermPanel(null); }
+    catch(e) { setMsg(e.message); } finally { setPermBusy(false); }
+  };
   const list = useAsync(() => api('GET', '/users'), []);
   const [roles, setRoles] = useState([]);
   const [units, setUnits] = useState([]);
@@ -75,6 +85,7 @@ export default function Users() {
             { key: 'last_login_at', label: 'Dernière connexion', render: (u) => fmtDateTime(u.last_login_at) },
               { key: 'actions', label: '', render: (u) => (
                 <div className="flex">
+                  {user.role_code === 'administrateur' && <button className="btn secondary sm" onClick={() => openPermissions(u)}>Autorisations</button>}
                   <button className="btn secondary sm" onClick={() => setForm({ ...u, unitId: u.unit_id || '', role: u.role_code, password: '', numCaisse: u.num_caisse || '' })}>Modifier</button>
                   <button className="btn secondary sm" onClick={() => resetPassword(u)}>Réinit. mot de passe</button>
                   <button className="btn secondary sm" onClick={() => toggle(u)}>{u.is_active ? 'Désactiver' : 'Réactiver'}</button>
@@ -111,6 +122,21 @@ export default function Users() {
             {!form.id && <Field label="Mot de passe (min 8 caractères)"><input type="password" value={form.password || ''} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>}
           </div>
           <p className="muted" style={{ fontSize: 12 }}>À la création, l'utilisateur doit réinitialiser son mot de passe à la première connexion.</p>
+        </Modal>
+      )}
+
+      {permPanel && (
+        <Modal title={`Autorisations — ${permPanel.user.full_name}`} onClose={() => setPermPanel(null)}
+          footer={<><button className="btn secondary" onClick={() => setPermPanel(null)}>Fermer</button>{permPanel.user.role_code !== 'administrateur' && <button className="btn" disabled={permBusy} onClick={savePermissions}>Enregistrer</button>}</>}>
+          <p>Rôle : <b>{permPanel.user.role_code}</b>. Les cases indisponibles restent interdites par le rôle. Les contrôles de caisse, d’unité et de double validation restent obligatoires.</p>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))',gap:10}}>
+            {permPanel.permissions.map(p => <label key={p.code} style={{display:'flex',gap:8,alignItems:'start',opacity:p.locked||!p.roleAllowed?0.65:1}}>
+              <input type="checkbox" checked={p.allowed} disabled={p.locked || !p.roleAllowed} onChange={e => setPermPanel(x => ({...x, permissions:x.permissions.map(q=>q.code===p.code?{...q,allowed:e.target.checked}:q)}))} />
+              <span>{p.label}{!p.roleAllowed && !p.locked ? ' — interdit par le rôle' : ''}</span>
+            </label>)}
+          </div>
+          <h3>Historique des modifications</h3>
+          {permPanel.history.length === 0 ? <p className="muted">Aucune modification individuelle enregistrée.</p> : <div style={{maxHeight:180,overflow:'auto'}}>{permPanel.history.map(h=><p key={h.id}>{h.changed_at} · {h.actor} · {h.permission_code} : {h.new_allowed ? 'accordée' : 'retirée'}</p>)}</div>}
         </Modal>
       )}
 

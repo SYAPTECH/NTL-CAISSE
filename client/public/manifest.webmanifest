@@ -3,10 +3,13 @@
   "short_name": "NTL Gestion",
   "description": "Application professionnelle de gestion financière — NDAW TRANSPORTS LOGISTIQUE",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0f2e4c",
+  "background_color": "#ffffff",
   "theme_color": "#0f2e4c",
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "/ntl-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/ntl-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/ntl-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

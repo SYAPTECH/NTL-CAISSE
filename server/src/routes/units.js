@@ -6,6 +6,7 @@ const { attribuerIdentifiant, identifierDeEntite } = require('../services/identi
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
 
 router.get('/', (req, res) => {
   const db = getDb();
@@ -25,7 +26,8 @@ router.get('/', (req, res) => {
   ).all(...args);
   // Ajoute l'identifiant UN géré centralement.
   const enriched = rows.map((u) => ({ ...u, identifier: identifierDeEntite(db, 'unit', u.id) || u.code }));
-  res.json(enriched);
+  const canViewManagers = require('../services/userPermissions').allowed(req.user, 'units.managers.view', db);
+  res.json(canViewManagers ? enriched : enriched.map(({ chef_unit_name, ...rest }) => rest));
 });
 
 router.post('/', requireRole('administrateur'), (req, res) => {

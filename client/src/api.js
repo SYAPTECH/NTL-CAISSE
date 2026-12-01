@@ -16,7 +16,7 @@ async function raw(path, opts = {}) {
   const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch('/api' + path, { ...opts, headers });
+  const res = await fetch('/api' + path, { ...opts, cache: 'no-store', headers });
   if (res.status === 401 && !opts._retried) {
     const refresh = localStorage.getItem(REFRESH_KEY);
     if (refresh) {

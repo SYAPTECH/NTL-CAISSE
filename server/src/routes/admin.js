@@ -30,12 +30,13 @@ router.post('/montants/resynchroniser', (req, res) => {
       try {
         const jwt = require('jsonwebtoken');
         const payload = jwt.verify(token, require('../config').jwtSecret);
+        if (payload.type === 'refresh') throw new Error('Un jeton d’accès est requis');
         const db = getDb();
         const user = db.prepare(
           `SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id = u.role_id
            WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`
         ).get(payload.sub);
-        if (user && ADMIN_ROLES.includes(user.role_code)) authorized = true;
+        if (user && (payload.av || 0) === user.auth_version && !user.recovery_password_change_required && ADMIN_ROLES.includes(user.role_code) && require('../services/userPermissions').allowed(user, 'settings.manage', db)) authorized = true;
       } catch (_e) { /* token invalide → non autorisé */ }
     }
   }
@@ -49,12 +50,13 @@ router.post('/montants/resynchroniser', (req, res) => {
 });
 
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
 
 const ADMIN_ROLES = ['administrateur', 'direction'];
 
 // ---------------------------------------------------------------- Identifiants (pool)
 // Liste tous les identifiants du pool avec leur statut.
-router.get('/identifiants', requireRole(...ADMIN_ROLES), (req, res) => {
+router.get('/identifiants', requireRole(...ADMIN_ROLES), require('../services/userPermissions').guard('drivers.view','vehicles.view'), (req, res) => {
   const db = getDb();
   const { type } = req.query;
   const rows = listerPool(db, type);
@@ -62,7 +64,7 @@ router.get('/identifiants', requireRole(...ADMIN_ROLES), (req, res) => {
 });
 
 // Identifiants disponibles (pour réattribution).
-router.get('/identifiants/disponibles', requireRole(...ADMIN_ROLES), (req, res) => {
+router.get('/identifiants/disponibles', requireRole(...ADMIN_ROLES), require('../services/userPermissions').guard('drivers.view','vehicles.view'), (req, res) => {
   const db = getDb();
   const { type } = req.query;
   const rows = identifiersDisponibles(db, type);
@@ -70,7 +72,7 @@ router.get('/identifiants/disponibles', requireRole(...ADMIN_ROLES), (req, res) 
 });
 
 // Libérer un identifiant (après désactivation / départ).
-router.post('/identifiants/liberer', requireRole(...ADMIN_ROLES), (req, res) => {
+router.post('/identifiants/liberer', requireRole(...ADMIN_ROLES), (req, res, next) => { const type=req.body?.type; if(!['driver','vehicle','unit'].includes(type)) return res.status(403).json({error:'Type non autorisé'}); return require('../services/userPermissions').guard(type==='driver'?'drivers.update':type==='vehicle'?'vehicles.update':'settings.manage')(req,res,next); }, (req, res) => {
   const db = getDb();
   const { type, entityId, motif } = req.body || {};
   if (!type || !entityId) return res.status(400).json({ error: 'type et entityId obligatoires' });
@@ -81,7 +83,7 @@ router.post('/identifiants/liberer', requireRole(...ADMIN_ROLES), (req, res) => 
 });
 
 // Réattribuer un identifiant à une entité (nouveau numéro ou reprise d'un ancien).
-router.post('/identifiants/reattribuer', requireRole(...ADMIN_ROLES), (req, res) => {
+router.post('/identifiants/reattribuer', requireRole(...ADMIN_ROLES), (req, res, next) => { const type=req.body?.type; if(!['driver','vehicle','unit'].includes(type)) return res.status(403).json({error:'Type non autorisé'}); return require('../services/userPermissions').guard(type==='driver'?'drivers.update':type==='vehicle'?'vehicles.update':'settings.manage')(req,res,next); }, (req, res) => {
   const db = getDb();
   const { type, entityId, entityLabel, identifier, motif } = req.body || {};
   if (!type || !entityId) return res.status(400).json({ error: 'type et entityId obligatoires' });
@@ -96,7 +98,7 @@ router.post('/identifiants/reattribuer', requireRole(...ADMIN_ROLES), (req, res)
 
 // ---------------------------------------------------------------- Remplacements
 // Liste des remplacements (véhicules et chauffeurs).
-router.get('/remplacements', requireRole(...ADMIN_ROLES), (req, res) => {
+router.get('/remplacements', requireRole(...ADMIN_ROLES), require('../services/userPermissions').guard('history.view'), (req, res) => {
   const db = getDb();
   const rows = db.prepare(`SELECT * FROM replacement_records ORDER BY date_remplacement DESC LIMIT 500`).all();
   res.json({ remplacements: rows });
@@ -107,19 +109,19 @@ router.get('/remplacements', requireRole(...ADMIN_ROLES), (req, res) => {
 router.get('/montants', (req, res) => {
   const db = getDb();
   const actif = getMontantActif(db);
-  res.json({ montant: actif });
+  res.set('Cache-Control', 'no-store, private');
+  res.json({ montant: actif, version: actif ? actif.id : 0 });
 });
 
 // Modifier le montant officiel (appliqué à tous, synchronisé partout).
-router.put('/montants', requireRole(...ADMIN_ROLES), (req, res) => {
+router.put('/montants', requireRole(...ADMIN_ROLES), require('../services/userPermissions').guard('settings.manage'), (req, res) => {
   const db = getDb();
-  const { amount, note } = req.body || {};
+  const { amount, note, expectedVersion } = req.body || {};
   try {
-    const result = setMontant(db, amount, req.user.username, note);
-    audit(req.user, 'modification_montant_versement', 'setting', 0, { oldAmount: result.oldAmount, newAmount: result.newAmount });
+    const result = setMontant(db, amount, req.user.username, note, expectedVersion, req.user.id);
     res.json({ ok: true, ...result, montant: getMontantActif(db) });
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    res.status(e.code === 'VERSION_CONFLICT' ? 409 : e.code === 'VERSION_REQUIRED' ? 428 : 400).json({ error: e.message, code: e.code, currentVersion: e.currentVersion });
   }
 });
 

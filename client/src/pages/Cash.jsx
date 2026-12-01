@@ -92,7 +92,7 @@ export default function Cash() {
               <div className="kpi"><div className="label">Electronique</div><div className="value">{fmtMoney(elecTotal)}</div></div>
             </div>
             <div className="flex">
-              {session.status === 'ouverte' && (
+              {session.status === 'ouverte' && user.permissions?.['cash.close'] !== false && (
                 <button className="btn danger" onClick={closeCash}>Clôturer la caisse</button>
               )}
             </div>
@@ -100,7 +100,7 @@ export default function Cash() {
         ) : (
           <div className="empty">
             Pas de session ouverte pour cette caisse et cette date.
-            <div className="mt"><button className="btn" onClick={openCash}>Ouvrir la caisse</button></div>
+            <div className="mt">{user.permissions?.['cash.open'] !== false && <button className="btn" onClick={openCash}>Ouvrir la caisse</button>}</div>
           </div>
         )}
 

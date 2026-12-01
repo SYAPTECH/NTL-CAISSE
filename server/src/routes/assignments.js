@@ -8,6 +8,8 @@ const { generateDailyCollections } = require('../services/businessRules');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('assignments'));
 
 // Historique des affectations (toutes les périodes, jamais supprimé).
 router.get('/', (req, res) => {

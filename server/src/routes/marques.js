@@ -11,6 +11,7 @@ const { audit } = require('../services/businessRules');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
 
 // Liste des marques personnalisées.
 router.get('/marques', (req, res) => {

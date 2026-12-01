@@ -4,8 +4,8 @@
 //  - /assets/* (fichiers de build hachés) : cache-first (stables, invalidables naturellement).
 //  - HTML et autres : network-first (l'HTML n'est JAMAIS mis en cache, pour
 //    éviter qu'un index.html ancien ne pointe vers un bundle supprimé → écran blanc).
-const CACHE = 'ntl-gestion-caisse-v5';
-const STATIC_ASSETS = ['/manifest.webmanifest', '/icon.svg', '/ntl-logo.jpg'];
+const CACHE = 'ntl-gestion-caisse-v6';
+const STATIC_ASSETS = ['/manifest.webmanifest', '/ntl-icon-192.png', '/ntl-icon-512.png', '/ntl-icon-maskable-512.png', '/ntl-icon-180.png', '/ntl-logo.jpg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(

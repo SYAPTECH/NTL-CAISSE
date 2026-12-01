@@ -15,14 +15,8 @@ const { blockReadOnly } = require('./middleware/auth');
 // (uptime) du serveur. Additif : aucun champ existant n'est modifié.
 const SERVICE_STARTED_AT = new Date().toISOString();
 
-// Applique le blocage des mutations pour les profils en lecture seule (PDG).
-// Les routers disposent déjà de `router.use(authenticate)` ; on ajoute
-// `blockReadOnly` juste après, dans l'ordre d'exécution des middlewares.
-function securedRouter(path) {
-  const router = require(path);
-  router.use(blockReadOnly);
-  return router;
-}
+// Chaque routeur applique blockReadOnly immédiatement après authenticate.
+function securedRouter(path) { return require(path); }
 
 function createApp() {
   const app = express();
@@ -66,9 +60,24 @@ function createApp() {
     app: config.appName,
     developer: config.developer,
     version: '1.1.0',
+    backupRotation: 'regular-only-v1',
     startedAt: SERVICE_STARTED_AT,
     uptimeSeconds: Math.floor(process.uptime()),
   }));
+
+  // Indicateur explicite uniquement pour une démonstration volontairement isolée.
+  // Ne modifie pas l'interface en production lorsque ISOLATED_DEMO n'est pas activé.
+  if (process.env.ISOLATED_DEMO === '1' && fs.existsSync(config.clientDist)) {
+    app.get(/^(?!\/api(?:\/|$)).*/, (req, res, next) => {
+      if (path.extname(req.path) || !req.accepts('html')) return next();
+      const index = path.join(config.clientDist, 'index.html');
+      if (!fs.existsSync(index)) return next();
+      const badge = '<div role="status" style="position:fixed;right:8px;bottom:8px;z-index:2147483647;background:#8a2d00;color:white;padding:6px 10px;border-radius:6px;font:700 12px system-ui;box-shadow:0 2px 6px #0005;pointer-events:none">DÉMONSTRATION — DONNÉES FICTIVES</div>';
+      const html = fs.readFileSync(index, 'utf8').replace('</body>', badge + '</body>');
+      res.set('Cache-Control', 'no-store');
+      res.type('html').send(html);
+    });
+  }
 
   // Frontend statique (build de production du client React)
   if (fs.existsSync(config.clientDist)) {

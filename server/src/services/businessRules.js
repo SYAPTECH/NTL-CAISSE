@@ -114,7 +114,12 @@ function generateDailyCollections(db, dateStr) {
      VALUES (?,?,?,?,?,?)
      ON CONFLICT(collection_date, driver_id) DO UPDATE SET
        vehicle_id=excluded.vehicle_id, unit_id=excluded.unit_id,
-       target_amount=excluded.target_amount, status=excluded.status`
+       target_amount=CASE
+         WHEN daily_collections.collection_date >= date('now')
+          AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.driver_id=daily_collections.driver_id
+                          AND p.payment_date=daily_collections.collection_date)
+         THEN excluded.target_amount ELSE daily_collections.target_amount END,
+       status=excluded.status`
   );
 
   const result = [];

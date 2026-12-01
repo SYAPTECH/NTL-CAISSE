@@ -6,6 +6,8 @@ const { audit, generateDailyCollections, resolveDailyTarget } = require('../serv
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('targets'));
 
 // Historique des objectifs (modifications conservées, jamais écrasées rétroactivement).
 router.get('/', (req, res) => {

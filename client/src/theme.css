@@ -684,3 +684,6 @@ label.checkbox input { width: 18px; height: 18px; cursor: pointer; accent-color:
 .ac-item.muted { cursor: default; color: var(--text-muted); font-style: italic; }
 
 
+
+/* Les messages de conflit de version doivent rester lisibles sur mobile. */
+.amount-message .badge { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }

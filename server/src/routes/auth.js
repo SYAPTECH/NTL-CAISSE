@@ -36,6 +36,7 @@ router.post('/login', loginLimiter, (req, res) => {
       id: user.id, username: user.username, full_name: user.full_name,
       role_code: user.role_code, unit_id: user.unit_id, email: user.email,
       must_change_password: user.must_change_password,
+      permissions: require('../services/userPermissions').effective(user, db),
     },
   });
 });
@@ -53,7 +54,7 @@ router.post('/refresh', (req, res) => {
     const row = db.prepare('SELECT id, revoked FROM refresh_tokens WHERE token_hash = ?').get(hash);
     if (!row || row.revoked) return res.status(401).json({ error: 'Session invalidée' });
     const user = db.prepare('SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.is_active=1').get(payload.sub);
-    if (!user) return res.status(401).json({ error: 'Compte inactif' });
+    if (!user || user.deleted_at || (payload.av || 0) !== user.auth_version) return res.status(401).json({ error: 'Compte inactif ou session révoquée' });
     const tokens = signTokens(user);
     db.prepare('UPDATE refresh_tokens SET revoked=1 WHERE token_hash=?').run(hash);
     res.json(tokens);
@@ -80,6 +81,7 @@ router.get('/me', authenticate, (req, res) => {
     num_caisse: req.user.num_caisse || null, profile_photo: req.user.profile_photo || null,
     must_change_password: req.user.must_change_password,
     last_login_at: req.user.last_login_at || null,
+    permissions: require('../services/userPermissions').effective(req.user),
   });
 });
 
@@ -102,7 +104,7 @@ router.post('/change-password', authenticate, (req, res) => {
     return res.status(400).json({ error: 'Mot de passe actuel incorrect' });
   }
   const hash = bcrypt.hashSync(newPassword, 10);
-  db.prepare(`UPDATE users SET password_hash=?, must_change_password=0, updated_at=datetime('now') WHERE id=?`)
+  db.prepare(`UPDATE users SET password_hash=?, must_change_password=0, recovery_password_change_required=0, updated_at=datetime('now') WHERE id=?`)
     .run(hash, req.user.id);
   audit(req.user, 'changement_mot_de_passe', 'user', req.user.id);
   res.json({ ok: true });

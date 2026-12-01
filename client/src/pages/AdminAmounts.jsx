@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Card, Table, Field, useAsync, Status } from '../components/ui';
 import { api } from '../api';
 import { useAuth } from '../App';
@@ -10,13 +10,22 @@ export default function AdminAmounts() {
   const [note, setNote] = useState('');
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const draftVersion = useRef(null);
 
   const { data: montant, reload: reloadMontant } = useAsync(async () => {
     const r = await api('GET', '/admin/montants');
-    return r.montant || null;
+    return r.montant || { id: 0, amount: 0, currency: 'FCFA', effective_at: null };
   }, []);
 
-  const { data: histo } = useAsync(async () => {
+  useEffect(() => {
+    const refresh = () => { if (navigator.onLine && document.visibilityState === 'visible') reloadMontant(); };
+    window.addEventListener('online', refresh); window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refresh, 15000);
+    return () => { window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); window.clearInterval(timer); };
+  }, [reloadMontant]);
+
+  const { data: histo, reload: reloadHisto } = useAsync(async () => {
     const r = await api('GET', '/admin/montants/historique');
     return r.historique || [];
   }, []);
@@ -25,14 +34,16 @@ export default function AdminAmounts() {
     setMsg(null);
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt <= 0) { setMsg({ type: 'error', text: 'Montant invalide' }); return; }
+    if (draftVersion.current === null) { setMsg({ type: 'error', text: 'Veuillez attendre la lecture du montant officiel.' }); return; }
     setBusy(true);
     try {
-      const r = await api('PUT', '/admin/montants', { amount: amt, note });
+      const r = await api('PUT', '/admin/montants', { amount: amt, note, expectedVersion: draftVersion.current });
       setMsg({ type: 'success', text: `Montant modifié : ${r.oldAmount ?? '—'} FCFA → ${r.newAmount} FCFA. Appliqué à tous, dès maintenant.` });
-      setAmount(''); setNote('');
-      reloadMontant();
+      setAmount(''); setNote(''); draftVersion.current = null;
+      reloadMontant(); reloadHisto();
     } catch (e) {
       setMsg({ type: 'error', text: e.message || 'Échec' });
+      if (e.status === 409 || e.status === 428) { draftVersion.current = null; setAmount(''); reloadMontant(); }
     } finally {
       setBusy(false);
     }
@@ -49,7 +60,7 @@ export default function AdminAmounts() {
         {montant && (
           <div className="stat-row">
             <div className="stat">
-              <div className="stat-label">Montant actuel</div>
+              <div className="stat-label">Montant actuel · version {montant.id}</div>
               <div className="stat-value">{montant.amount.toLocaleString('fr-FR')} <small>{montant.currency}</small></div>
             </div>
             <div className="stat">
@@ -67,13 +78,13 @@ export default function AdminAmounts() {
             <h3 style={{ marginTop: 0, fontSize: 15 }}>Modifier le montant</h3>
             <Field label="Nouveau montant (FCFA)">
               <input className="input" type="number" min="1" step="100" placeholder="Ex: 35000"
-                value={amount} onChange={(e) => setAmount(e.target.value)} />
+                value={amount} onChange={(e) => { if (draftVersion.current === null && montant) draftVersion.current = montant.id; setAmount(e.target.value); }} />
             </Field>
             <Field label="Note (facultative)">
               <input className="input" placeholder="Raison du changement…"
                 value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
-            {msg && <Status ok={msg.type === 'success'}>{msg.text}</Status>}
+            {msg && <div className="amount-message"><Status ok={msg.type === 'success'}>{msg.text}</Status></div>}
             <div style={{ marginTop: 12 }}>
               <button className="btn primary" disabled={busy || !amount} onClick={save}>
                 {busy ? 'Enregistrement…' : 'Enregistrer le nouveau montant'}

@@ -6,6 +6,8 @@ const { audit } = require('../services/businessRules');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('users'));
 
 // Les rôles sont maintenant dynamiques (gestion par l'administrateur).
 // Le rôle pdg est protégé : supervision en lecture seule.
@@ -61,6 +63,40 @@ router.get('/', requireRole('administrateur', 'direction', 'responsable_unite', 
   res.json(rows);
 });
 
+// Droits individuels : uniquement l'administrateur, jamais une auto-attribution.
+router.get('/:id/permissions', requireRole('administrateur'), (req, res) => {
+  const db = getDb();
+  const target = db.prepare(`SELECT u.id,u.username,u.full_name,r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.deleted_at IS NULL`).get(req.params.id);
+  if (!target) return res.status(404).json({error:'Utilisateur introuvable'});
+  const { DEFINITIONS, allowed } = require('../services/userPermissions');
+  res.set('Cache-Control','no-store, private');
+  res.json({user:target, permissions:DEFINITIONS.map(d=>({code:d.code,label:d.label,allowed:allowed(target,d.code,db),roleAllowed:d.roles.includes(target.role_code),locked:target.role_code==='administrateur'})),
+    history: db.prepare(`SELECT h.*, u.username AS actor FROM user_permission_history h JOIN users u ON u.id=h.changed_by WHERE h.target_user_id=? ORDER BY h.id DESC LIMIT 100`).all(target.id)});
+});
+router.put('/:id/permissions', requireRole('administrateur'), (req, res) => {
+  const db = getDb(), submitted = req.body && req.body.permissions;
+  if (!submitted || typeof submitted !== 'object' || Array.isArray(submitted)) return res.status(400).json({error:'Liste de permissions invalide'});
+  const target = db.prepare(`SELECT u.id,u.username,r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.deleted_at IS NULL`).get(req.params.id);
+  if (!target) return res.status(404).json({error:'Utilisateur introuvable'});
+  if (target.role_code==='administrateur' || target.id===req.user.id) return res.status(403).json({error:'Les droits administrateur sont protégés et ne sont pas modifiables ici'});
+  const { DEFINITIONS, allowed }=require('../services/userPermissions');
+  const dict=Object.fromEntries(DEFINITIONS.map(d=>[d.code,d]));
+  for(const [code,val] of Object.entries(submitted)){
+    if (!dict[code] || typeof val !== 'boolean') return res.status(400).json({error:'Permission ou valeur invalide : '+code});
+    if (val && !dict[code].roles.includes(target.role_code)) return res.status(403).json({error:'Permission incompatible avec le rôle : '+code});
+  }
+  const result = db.transaction(()=>{
+    let changes=0;
+    for(const [code,val] of Object.entries(submitted)){
+      const before=allowed(target,code,db); if(before===val)continue;
+      db.prepare(`INSERT INTO user_permission_overrides(user_id,permission_code,allowed,updated_by,updated_at) VALUES (?,?,?,?,datetime('now')) ON CONFLICT(user_id,permission_code) DO UPDATE SET allowed=excluded.allowed,updated_by=excluded.updated_by,updated_at=excluded.updated_at`).run(target.id,code,val?1:0,req.user.id);
+      db.prepare(`INSERT INTO user_permission_history(target_user_id,permission_code,previous_allowed,new_allowed,changed_by) VALUES (?,?,?,?,?)`).run(target.id,code,before?1:0,val?1:0,req.user.id);changes++;
+    }
+    audit(req.user,'modification_permissions_utilisateur','user',target.id,{changes});return changes;
+  }).immediate();
+  res.json({ok:true,changes:result});
+});
+
 // Suppression logique d'un compte (administrateur) — l'historique (audit,
 // versements) est conservé ; le compte disparaît des listes et ne peut plus
 // se connecter. Aucune donnée financière n'est détruite.
@@ -70,9 +106,16 @@ router.delete('/:id', requireRole('administrateur'), (req, res) => {
   if (!user) return res.status(404).json({ error: 'Utilisateur introuvable' });
   if (user.deleted_at) return res.status(409).json({ error: 'Utilisateur déjà supprimé' });
   if (user.id === req.user.id) return res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte' });
-  db.prepare(`UPDATE users SET deleted_at=datetime('now'), is_active=0, updated_at=datetime('now') WHERE id=?`).run(user.id);
-  db.prepare('DELETE FROM refresh_tokens WHERE user_id=?').run(user.id);
-  audit(req.user, 'suppression_utilisateur', 'user', user.id, { username: user.username });
+  const remove = db.transaction(() => {
+    const activeAdmin = db.prepare(`SELECT 1 FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND r.code='administrateur'`).get(user.id);
+    const count = db.prepare(`SELECT count(*) AS n FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active=1 AND u.deleted_at IS NULL AND r.code='administrateur'`).get().n;
+    if (activeAdmin && count <= 1) return false;
+    db.prepare(`UPDATE users SET deleted_at=datetime('now'), is_active=0, updated_at=datetime('now') WHERE id=?`).run(user.id);
+    db.prepare('DELETE FROM refresh_tokens WHERE user_id=?').run(user.id);
+    audit(req.user, 'suppression_utilisateur', 'user', user.id, { username: user.username });
+    return true;
+  });
+  if (!remove.immediate()) return res.status(409).json({error:'Le dernier administrateur actif ne peut pas être supprimé'});
   res.json({ ok: true, status: 'supprime' });
 });
 
@@ -129,12 +172,22 @@ router.put('/:id', requireRole('administrateur'), (req, res) => {
     if (password.length < 8) return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 8 caractères' });
     fields.push('password_hash=?'); args.push(bcrypt.hashSync(password, 10));
   }
-  if (fields.length) {
-    fields.push(`updated_at=datetime('now')`);
-    args.push(req.params.id);
-    db.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id=?`).run(...args);
-  }
-  audit(req.user, 'modification_utilisateur', 'user', user.id, { fields });
+  const update = db.transaction(() => {
+    const activeAdmin = db.prepare(`SELECT 1 FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND r.code='administrateur'`).get(user.id);
+    const removesAdmin = isActive !== undefined && !isActive || role !== undefined && role !== 'administrateur' && db.prepare('SELECT 1 FROM roles WHERE code=?').get(role);
+    if (activeAdmin && removesAdmin) {
+      const n = db.prepare(`SELECT count(*) AS n FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active=1 AND u.deleted_at IS NULL AND r.code='administrateur'`).get().n;
+      if (n <= 1) return false;
+    }
+    if (fields.length) {
+      fields.push(`updated_at=datetime('now')`);
+      args.push(req.params.id);
+      db.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id=?`).run(...args);
+    }
+    audit(req.user, 'modification_utilisateur', 'user', user.id, { fields });
+    return true;
+  });
+  if (!update.immediate()) return res.status(409).json({error:'Le dernier administrateur actif ne peut pas être désactivé ou rétrogradé'});
   res.json({ ok: true });
 });
 

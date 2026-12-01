@@ -2,7 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 
-const BACKUP_DIR = path.join(__dirname, '..', '..', '..', 'data', 'backups');
+// Un environnement de test peut isoler ses sauvegardes sans toucher au dossier habituel.
+const BACKUP_DIR = process.env.BACKUP_DIR ? path.resolve(process.env.BACKUP_DIR) : path.join(__dirname, '..', '..', '..', 'data', 'backups');
 // Nombre maximal de sauvegardes conservées sur le serveur (rotation).
 const MAX_BACKUPS = 30;
 
@@ -21,7 +22,9 @@ function createBackup(db) {
 // Rotation : supprime les sauvegardes les plus anciennes au-delà de MAX_BACKUPS.
 function rotateBackups() {
   try {
-    const files = fs.readdirSync(BACKUP_DIR).filter((f) => f.endsWith('.db'));
+    // Ne jamais supprimer les copies nommées manuellement ou pré-restauration.
+    // Seules les sauvegardes régulières horodatées de cette application tournent.
+    const files = fs.readdirSync(BACKUP_DIR).filter((f) => /^ntl-caisse-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.db$/.test(f));
     if (files.length <= MAX_BACKUPS) return;
     // Tri par date de modification (plus anciennes en premier) : un tri
     // alphabétique laisserait éliminer les « ntl-caisse-* » au profit des

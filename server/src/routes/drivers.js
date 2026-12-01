@@ -8,6 +8,8 @@ const { getMontantActif } = require('../services/paymentAmounts');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('drivers'));
 
 // Liste des chauffeurs avec filtres (unité, statut, recherche)
 // Les chauffeurs supprimés sont exclus des listes actives (historique conservé).

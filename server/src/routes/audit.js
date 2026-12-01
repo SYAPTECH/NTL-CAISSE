@@ -4,6 +4,8 @@ const { authenticate, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('audit'));
 
 // Journal d'audit : consultation réservée à l'administrateur et à la direction.
 // Aucune modification/suppression n'est possible (contrainte métier).

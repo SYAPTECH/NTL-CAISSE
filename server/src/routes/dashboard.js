@@ -5,6 +5,8 @@ const { scopeClause, scopeProfile } = require('../services/scoping');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('dashboard'));
 
 function dateRange(days, fromDate) {
   const d = fromDate ? new Date(fromDate) : new Date();

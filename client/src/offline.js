@@ -1,85 +1,80 @@
 import { api, getToken } from './api.js';
 
-/**
- * Gestion de la saisie hors ligne et de la synchronisation automatique.
- *
- * Principe :
- *  - Lorsqu'un caissier saisit un versement « hors ligne », l'opération est
- *    mise en file (localStorage) avec un client_ref unique (anti-doublon).
- *  - Au retour de la connexion (événement `online`, ou au démarrage), la
- *    file est synchronisée vers la base centrale via POST /payments/sync.
- *  - Après synchronisation réussie, la file est vidée et l'UI rafraîchie.
- *  - Aucune perte de données : la file persiste entre les sessions.
- */
-
-const QUEUE_KEY = 'ntl_offline_queue';
-
-export function getQueue() {
+// La file est attachée au compte, jamais partagée ou réattribuée automatiquement.
+// L'ancienne file sans propriétaire reste intacte pour examen manuel.
+const LEGACY_KEY = 'ntl_offline_queue';
+function keyFor(userId) {
+  if (!Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) throw new Error('Utilisateur de la file hors ligne invalide');
+  return `ntl_offline_queue_user_${Number(userId)}`;
+}
+function read(key) {
+  const raw = localStorage.getItem(key);
+  if (!raw) return [];
   try {
-    return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
-  } catch (e) {
-    return [];
+    const value = JSON.parse(raw);
+    if (!Array.isArray(value)) throw new Error('format');
+    return value;
+  } catch (_) {
+    throw new Error('File hors ligne illisible : elle a été conservée, contactez un administrateur.');
   }
 }
+export function getLegacyQueueCount() { return read(LEGACY_KEY).length; }
+export function getQueue(userId) { return read(keyFor(userId)); }
+export function getQueueCount(userId) { return getQueue(userId).length; }
 
-function saveQueue(queue) {
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+function withQueueLock(key, action) {
+  if (!navigator.locks?.request) throw new Error('Stockage hors ligne sécurisé indisponible sur ce navigateur ; ne fermez pas la page et contactez un administrateur.');
+  return navigator.locks.request('ntl-queue:' + key, { mode: 'exclusive' }, action);
 }
 
-export function enqueueOfflinePayment(payment) {
-  const queue = getQueue();
-  // client_ref unique anti-doublon
-  const clientRef = `OFF-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+export async function enqueueOfflinePayment(userId, payment) {
+  const key = keyFor(userId);
+  return withQueueLock(key, () => {
+  const queue = read(key);
+  if (!globalThis.crypto?.getRandomValues) throw new Error('Génération sécurisée de référence indisponible');
+  const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
+  const clientRef = 'OFF-' + Array.from(bytes, x => x.toString(16).padStart(2, '0')).join('');
   queue.push({ ...payment, client_ref: clientRef, created_at: new Date().toISOString() });
-  saveQueue(queue);
+  // Si le stockage est plein, setItem échoue et aucun succès n'est annoncé.
+  localStorage.setItem(key, JSON.stringify(queue));
   return clientRef;
-}
-
-export function getQueueCount() {
-  return getQueue().length;
-}
-
-export function clearQueue() {
-  localStorage.removeItem(QUEUE_KEY);
-}
-
-/**
- * Synchronise la file vers le serveur. Retourne les résultats.
- * Nécessite une connexion (sinon retourne un indicateur d'échec).
- */
-export async function syncOfflineQueue() {
-  const queue = getQueue();
-  if (!queue.length) return { synced: 0, results: [] };
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return { synced: 0, results: [], offline: true };
-  }
-  const token = getToken();
-  if (!token) return { synced: 0, results: [], noAuth: true };
-
-  const results = await api('POST', '/payments/sync', queue);
-  const okItems = (results.results || []).filter((r) => r.ok);
-  // On retire de la file les opérations synchronisées (ok) ; on conserve les échecs.
-  const failed = queue.filter((item) => {
-    const res = results.results.find((r) => r.client_ref === item.client_ref);
-    return !res || !res.ok;
   });
-  if (failed.length) saveQueue(failed);
-  else clearQueue();
-  return { synced: okItems.length, total: queue.length, results: results.results };
 }
 
-/**
- * Enregistre les écouteurs de connexion pour synchroniser automatiquement
- * au retour d'Internet. Retourne une fonction de désenregistrement.
- */
-export function startAutoSync(onSynced) {
-  const handler = () => {
-    syncOfflineQueue().then((r) => { if (onSynced) onSynced(r); });
+export async function syncOfflineQueue(userId) {
+  const key = keyFor(userId);
+  const queue = read(key);
+  if (!queue.length) return { synced: 0, results: [] };
+  if (navigator.onLine === false) return { synced: 0, results: [], offline: true };
+  if (!getToken()) return { synced: 0, results: [], noAuth: true };
+  // Traiter par lots bornés ; une panne laisse la file intacte.
+  const batch = queue.slice(0, 100);
+  const response = await api('POST', '/payments/sync', { owner_user_id: Number(userId), items: batch });
+  if (!Array.isArray(response.results)) throw new Error('Réponse de synchronisation invalide ; file conservée.');
+  const confirmed = new Set(response.results.filter(r => r.ok === true && batch.some(x => x.client_ref === r.client_ref)).map(r => r.client_ref));
+  // Relire : les opérations ajoutées pendant la requête ne doivent pas disparaître.
+  const remaining = await withQueueLock(key, () => {
+    const latest = read(key).filter(item => !confirmed.has(item.client_ref));
+    if (latest.length) localStorage.setItem(key, JSON.stringify(latest));
+    else localStorage.removeItem(key);
+    return latest;
+  });
+  return { synced: confirmed.size, total: batch.length, results: response.results, remaining: remaining.length };
+}
+
+export function startAutoSync(userId, onResult) {
+  let stopped = false, running = false;
+  const handler = async () => {
+    if (running || stopped || !navigator.onLine) return;
+    running = true;
+    try {
+      const result = await syncOfflineQueue(userId);
+      if (!stopped) onResult(result);
+    } catch (error) {
+      if (!stopped) onResult({ synced: 0, error: error.message });
+    } finally { running = false; }
   };
   window.addEventListener('online', handler);
-  // Synchronisation aussi au chargement de la page si en ligne.
-  window.addEventListener('load', () => {
-    if (navigator.onLine) handler();
-  });
-  return () => window.removeEventListener('online', handler);
+  handler();
+  return () => { stopped = true; window.removeEventListener('online', handler); };
 }

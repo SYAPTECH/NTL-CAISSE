@@ -8,13 +8,13 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const batch = require('../services/batch');
 
 // Liste des jobs.
-router.get('/jobs', authenticate, (req, res) => {
+router.get('/jobs', authenticate, require('../middleware/auth').blockReadOnly, require('../services/userPermissions').routePermissions('documents'), (req, res) => {
   res.json(batch.listJobs(50));
 });
 
 // Déclenche une génération massive de reçus de versement.
 // POST /documents/batch  { format: 'xlsx'|'pdf'|'zip', filters: {date, dateFrom, dateTo, driverId, vehicleId, cashierId, unitId, method, status} }
-router.post('/batch', authenticate, requireRole('administrateur', 'direction', 'financier', 'responsable_unite', 'caissier'), (req, res) => {
+router.post('/batch', authenticate, require('../middleware/auth').blockReadOnly, require('../services/userPermissions').routePermissions('documents'), requireRole('administrateur', 'direction', 'financier', 'responsable_unite', 'caissier'), (req, res) => {
   const { format, filters } = req.body || {};
   if (!['xlsx', 'pdf', 'zip'].includes(format)) {
     return res.status(400).json({ error: 'Format invalide (xlsx, pdf ou zip)' });
@@ -25,14 +25,14 @@ router.post('/batch', authenticate, requireRole('administrateur', 'direction', '
 });
 
 // Suivi d'un job.
-router.get('/jobs/:id', authenticate, (req, res) => {
+router.get('/jobs/:id', authenticate, require('../middleware/auth').blockReadOnly, require('../services/userPermissions').routePermissions('documents'), (req, res) => {
   const job = batch.getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job introuvable' });
   res.json(job);
 });
 
 // Téléchargement du fichier généré.
-router.get('/jobs/:id/download', authenticate, (req, res) => {
+router.get('/jobs/:id/download', authenticate, require('../middleware/auth').blockReadOnly, require('../services/userPermissions').routePermissions('documents'), (req, res) => {
   const job = batch.getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job introuvable' });
   if (job.status !== 'termine' || !job.file_path) {

@@ -4,12 +4,12 @@ const config = require('../config');
 
 function signTokens(user) {
   const access = jwt.sign(
-    { sub: user.id, role: user.role_code, unit: user.unit_id },
+    { sub: user.id, role: user.role_code, unit: user.unit_id, av: user.auth_version || 0 },
     config.jwtSecret,
     { expiresIn: config.jwtExpiresIn }
   );
   const refresh = jwt.sign(
-    { sub: user.id, type: 'refresh', jti: require('crypto').randomUUID() },
+    { sub: user.id, type: 'refresh', jti: require('crypto').randomUUID(), av: user.auth_version || 0 },
     config.jwtSecret,
     { expiresIn: config.refreshExpiresIn }
   );
@@ -29,12 +29,18 @@ function authenticate(req, res, next) {
   if (!token) return res.status(401).json({ error: 'Authentification requise' });
   try {
     const payload = jwt.verify(token, config.jwtSecret);
+    if (payload.type === 'refresh') return res.status(401).json({ error: 'Un jeton d’accès est requis' });
     const db = getDb();
     const user = db.prepare(
       `SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id = u.role_id
        WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`
     ).get(payload.sub);
     if (!user) return res.status(401).json({ error: 'Compte inactif ou inexistant' });
+    if ((payload.av || 0) !== user.auth_version) return res.status(401).json({ error: 'Session révoquée' });
+    const recoveryPaths = ['/api/auth/me', '/api/auth/change-password', '/api/auth/logout'];
+    if (user.recovery_password_change_required && !recoveryPaths.includes(req.originalUrl.split('?')[0])) {
+      return res.status(403).json({ error: 'Changement du mot de passe de secours requis', code: 'RECOVERY_PASSWORD_CHANGE_REQUIRED' });
+    }
     req.user = user;
     next();
   } catch (e) {

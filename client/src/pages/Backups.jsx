@@ -12,7 +12,7 @@ export default function Backups() {
     setBusy(true);
     try {
       const r = await api('POST', '/backups', {});
-      setMsg(`Sauvegarde créée : ${r.file} (${fmtDateTime(r.created_at)})`);
+      setMsg(`Sauvegarde créée : ${(r.file || '').split(/[\\/]/).pop()}`);
       list.reload();
     } catch (e) { setMsg(e.message); }
     setBusy(false);
@@ -21,8 +21,8 @@ export default function Backups() {
   const restore = async () => {
     setBusy(true);
     try {
-      await api('POST', `/backups/${confirm.id}/restore`, {});
-      setMsg(`Restauration effectuée depuis ${confirm.filename} — connexion à la base reinitialisee`);
+      await api('POST', '/backups/restore', { name: confirm.name });
+      setMsg(`Restauration effectuée depuis ${confirm.name} — connexion à la base réinitialisée`);
       setConfirm(null);
     } catch (e) { setMsg(e.message); }
     setBusy(false);
@@ -36,13 +36,12 @@ export default function Backups() {
         <Table
           rows={list.data || []}
           columns={[
-            { key: 'filename', label: 'Fichier' },
-            { key: 'size', label: 'Taille', render: (b) => (b.size_bytes / 1024).toFixed(1) + ' Ko' },
-            { key: 'created_at', label: 'Créée', render: (b) => fmtDateTime(b.created_at) },
-            { key: 'created_by_name', label: 'Par' },
+            { key: 'name', label: 'Fichier' },
+            { key: 'size', label: 'Taille', render: (b) => (b.size / 1024).toFixed(1) + ' Ko' },
+            { key: 'createdAt', label: 'Créée', render: (b) => fmtDateTime(b.createdAt) },
             { key: 'actions', label: '', render: (b) => (
               <div className="flex">
-                <button className="btn secondary sm" onClick={() => apiDownload(`/backups/${b.id}/download`, b.filename)}>Télécharger</button>
+                <button className="btn secondary sm" onClick={() => apiDownload(`/backups/${encodeURIComponent(b.name)}/download`, b.name)}>Télécharger</button>
                 <button className="btn danger sm" onClick={() => setConfirm(b)}>Restaurer</button>
               </div>
             ) },
@@ -53,8 +52,8 @@ export default function Backups() {
 
       {confirm && (
         <Modal title="Restaurer la base" onClose={() => setConfirm(null)}
-          footer={<><button className="btn secondary" onClick={() => setConfirm(null)}>Annuler</button><button className="btn danger" onClick={restore} disabled={busy}>Restaurer {confirm.filename}</button></>}>
-          <div className="error-box">Cette opération est irréversible pour le contenu actuel de la base. Confirmez-vous la restauration à partir de « {confirm.filename} » ?</div>
+          footer={<><button className="btn secondary" onClick={() => setConfirm(null)}>Annuler</button><button className="btn danger" onClick={restore} disabled={busy}>Restaurer {confirm.name}</button></>}>
+          <div className="error-box">Cette opération est irréversible pour le contenu actuel de la base. Confirmez-vous la restauration à partir de « {confirm.name} » ?</div>
           <p className="muted">Une copie de sécurité du fichier actuel sera conservée avant l'opération.</p>
         </Modal>
       )}

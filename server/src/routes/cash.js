@@ -6,6 +6,8 @@ const { alertCashVariance } = require('../services/alerts');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('cash'));
 
 // ---------------------------------------------------------------- caisses
 router.get('/registers', (req, res) => {

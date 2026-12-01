@@ -11,6 +11,19 @@
  */
 const { getDb } = require('../db/database');
 
+// Mettre à jour uniquement les échéances présentes/futures sans versement
+// enregistré ; ne jamais recalculer les historiques financiers existants.
+function refreshUnpaidCollections(db) {
+  const rows = db.prepare(`SELECT c.id,c.collection_date,c.driver_id,c.vehicle_id FROM daily_collections c
+    WHERE c.collection_date >= date('now') AND c.status <> 'inactif'
+      AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.driver_id=c.driver_id AND p.payment_date=c.collection_date)`).all();
+  const resolve = require('./businessRules').resolveDailyTarget;
+  const update = db.prepare('UPDATE daily_collections SET target_amount=? WHERE id=? AND target_amount<>?');
+  let changed=0;
+  for(const row of rows){const amount=resolve(db,row.driver_id,row.vehicle_id,row.collection_date).amount; changed+=update.run(amount,row.id,amount).changes;}
+  return changed;
+}
+
 /**
  * Récupère le montant actif en vigueur.
  * @returns {{amount:number, effective_at:string, updated_by:string, updated_at:string}}
@@ -18,7 +31,7 @@ const { getDb } = require('../db/database');
 function getMontantActif(db) {
   const database = db || getDb();
   const row = database.prepare(
-    `SELECT * FROM payment_amount_settings WHERE is_active=1 ORDER BY effective_at DESC LIMIT 1`
+    `SELECT * FROM payment_amount_settings WHERE is_active=1 ORDER BY id DESC LIMIT 1`
   ).get();
   return row || null;
 }
@@ -31,7 +44,7 @@ function getMontantActif(db) {
  * @param {string} [by] auteur
  * @param {string} [note] note facultative
  */
-function setMontant(db, amount, by, note) {
+function setMontant(db, amount, by, note, expectedVersion, userId) {
   const database = db || getDb();
   const amt = Number(amount);
   if (!Number.isFinite(amt) || amt <= 0) {
@@ -40,8 +53,15 @@ function setMontant(db, amount, by, note) {
   const tx = database.transaction(() => {
     // Récupère l'ancien montant actif pour l'historique.
     const old = database.prepare(
-      `SELECT amount FROM payment_amount_settings WHERE is_active=1 ORDER BY effective_at DESC LIMIT 1`
+      `SELECT id, amount FROM payment_amount_settings WHERE is_active=1 ORDER BY id DESC LIMIT 1`
     ).get();
+    const currentVersion = old ? old.id : 0;
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+      throw Object.assign(new Error('Version du montant requise : actualisez la page avant de modifier.'), { code: 'VERSION_REQUIRED' });
+    }
+    if (expectedVersion !== currentVersion) {
+      throw Object.assign(new Error('Le montant a été modifié sur un autre appareil. Actualisez avant de confirmer.'), { code: 'VERSION_CONFLICT', currentVersion });
+    }
     const oldAmount = old ? old.amount : null;
     // Désactive l'ancienne ligne active (historique conservé).
     database.prepare(`UPDATE payment_amount_settings SET is_active=0 WHERE is_active=1`).run();
@@ -64,9 +84,14 @@ function setMontant(db, amount, by, note) {
       WHERE deleted_at IS NULL AND (target_exception IS NULL OR target_exception=0)`).run(amt);
     database.prepare(`UPDATE vehicles SET daily_target_amount=?, updated_at=datetime('now')
       WHERE deleted_at IS NULL AND (target_exception IS NULL OR target_exception=0)`).run(amt);
-    return { oldAmount, newAmount: amt };
+    const collectionsUpdated = refreshUnpaidCollections(database);
+    const version = database.prepare('SELECT id FROM payment_amount_settings WHERE is_active=1').get().id;
+    database.prepare(`INSERT INTO audit_logs (user_id, username, action, entity_type, entity_id, details)
+      VALUES (?, ?, 'modification_montant_versement', 'setting', ?, ?)`)
+      .run(userId || null, by || 'system', version, JSON.stringify({oldAmount, newAmount: amt, version, collectionsUpdated, note: note || null}));
+    return { oldAmount, newAmount: amt, version, collectionsUpdated };
   });
-  return tx();
+  return tx.immediate();
 }
 
 /**
@@ -91,10 +116,10 @@ function historique(db) {
  */
 function resynchroniser(db, by) {
   const database = db || getDb();
-  const actif = getMontantActif(database);
-  if (!actif) return { amount: 0, driversUpdated: 0, vehiclesUpdated: 0 };
-  const amount = actif.amount;
   const tx = database.transaction(() => {
+    const actif = getMontantActif(database);
+    if (!actif) return { amount: 0, driversUpdated: 0, vehiclesUpdated: 0, version: 0 };
+    const amount = actif.amount;
     const d = database.prepare(
       `UPDATE drivers SET daily_target_amount=?, updated_at=datetime('now')
        WHERE deleted_at IS NULL AND (target_exception IS NULL OR target_exception=0)`
@@ -103,14 +128,15 @@ function resynchroniser(db, by) {
       `UPDATE vehicles SET daily_target_amount=?, updated_at=datetime('now')
        WHERE deleted_at IS NULL AND (target_exception IS NULL OR target_exception=0)`
     ).run(amount);
+    const collectionsUpdated = refreshUnpaidCollections(database);
     // Journal d'audit du resync.
     database.prepare(
       `INSERT INTO audit_logs (user_id, username, action, entity_type, entity_id, details)
        VALUES (NULL, ?, 'resync_montant_versement', 'setting', NULL, ?)`
-    ).run(by || 'system', JSON.stringify({ amount, driversUpdated: d.changes, vehiclesUpdated: v.changes }));
-    return { amount, driversUpdated: d.changes, vehiclesUpdated: v.changes };
+    ).run(by || 'system', JSON.stringify({ amount, driversUpdated: d.changes, vehiclesUpdated: v.changes, collectionsUpdated }));
+    return { amount, version: actif.id, driversUpdated: d.changes, vehiclesUpdated: v.changes, collectionsUpdated };
   });
-  return tx();
+  return tx.immediate();
 }
 
 module.exports = { getMontantActif, setMontant, historique, resynchroniser };

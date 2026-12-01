@@ -13,6 +13,8 @@ const arretCaisse = require('../services/arretCaisse');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('arret'));
 
 // Vérifie que l'utilisateur peut consulter cette session.
 function verifierAcces(req, sessionId, db) {

@@ -11,6 +11,8 @@ const { alertPendingValidation, alertElectronicVerification, alertRejet } = requ
 
 const router = express.Router();
 router.use(authenticate);
+router.use(require('../middleware/auth').blockReadOnly);
+router.use(require('../services/userPermissions').routePermissions('payments'));
 
 // Stockage sécurisé des justificatifs (captures de paiement électronique).
 const storage = multer.diskStorage({
@@ -181,20 +183,21 @@ router.get('/:id', (req, res) => {
 
 
 // ---------------------------------------------------------------- enregistrement d'un versement
-router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financier'), upload.single('justificatif'), (req, res) => {
+function createPayment(req, res) {
   const b = req.body || {};
   const { driverId, vehicleId, amount, paymentMethod, transactionRef, note, paymentDate, paymentTime, clientRef } = b;
   const db = getDb();
   if (!driverId || !amount || !paymentMethod) {
     return res.status(400).json({ error: 'Chauffeur, montant et mode de paiement obligatoires' });
   }
-  const amt = parseFloat(amount);
-  if (!(amt > 0)) return res.status(400).json({ error: 'Le montant doit être strictement positif' });
+  const amt = Number(amount);
+  if (!Number.isFinite(amt) || !(amt > 0)) return res.status(400).json({ error: 'Le montant doit être strictement positif' });
   // Normalisation du mode de paiement : le client peut envoyer 'autre_mobile_money'.
   const paymentMethodNorm = paymentMethod === 'autre_mobile_money' ? 'autre_mobile' : paymentMethod;
   if (!['especes', 'wave', 'orange_money', 'autre_mobile'].includes(paymentMethodNorm)) {
     return res.status(400).json({ error: 'Mode de paiement invalide' });
   }
+  if (req.user.role_code === 'caissier' && req.user.unit_id == null) return res.status(403).json({ error: 'Aucune unité attribuée à ce caissier' });
   const driver = db.prepare(`SELECT * FROM drivers WHERE id=?`).get(driverId);
   if (!driver) return res.status(400).json({ error: 'Chauffeur introuvable' });
   // Isolement : un caissier ne peut enregistrer un versement que pour un
@@ -231,6 +234,16 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
   const pTime = paymentTime || new Date().toTimeString().slice(0, 8);
 
   const tx = db.transaction(() => {
+    // Recontrôler les autorisations dans la transaction d'écriture : une
+    // exception consommée en parallèle ne peut servir à un second paiement.
+    if (req.user.role_code === 'caissier' && driver.unit_id !== req.user.unit_id) {
+      const active = db.prepare(`SELECT id FROM payment_exception_authorizations WHERE driver_id=? AND status='active' AND replacement_cashier_id=?`).get(driverId, req.user.id);
+      if (!active || !exceptionAuth || active.id !== exceptionAuth.id) throw Object.assign(new Error('Autorisation exceptionnelle déjà utilisée ou retirée'), { code: 'AUTH_EXPIRED' });
+    }
+    if (req.user.role_code === 'caissier' && vehicle && vehicle.unit_id !== req.user.unit_id && !exceptionAuth) {
+      const active = db.prepare(`SELECT id FROM payment_exception_authorizations WHERE vehicle_id=? AND status='active' AND replacement_cashier_id=?`).get(vehicleId, req.user.id);
+      if (!active) throw Object.assign(new Error('Autorisation exceptionnelle du véhicule retirée'), { code: 'AUTH_EXPIRED' });
+    }
     // Protection contre les doubles soumissions : client_ref unique.
     if (clientRef) {
       const dup = db.prepare('SELECT id FROM payments WHERE client_ref=?').get(clientRef);
@@ -251,6 +264,11 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
       `SELECT * FROM cash_sessions WHERE cash_register_id=? AND session_date=? AND status='ouverte'`
     ).get(registerId, pDate);
     if (!session) {
+      // L'enregistrement d'un paiement ne doit pas contourner un retrait du
+      // droit d'ouvrir une caisse, même lorsque l'ouverture est automatique.
+      if (!require('../services/userPermissions').allowed(req.user, 'cash.open', db)) {
+        throw Object.assign(new Error('Ouverture de caisse non autorisée pour ce compte'), { code: 'CASH_OPEN_FORBIDDEN' });
+      }
       // Une session du jour existe déjà mais est clôturée : on la rouvre pour
       // accepter le versement (historique de clôture conservé en base).
       const existing = db.prepare(
@@ -285,6 +303,10 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
       transactionRef || null, note || null, req.file ? req.file.filename : null,
       session.id, clientRef || null);
     const paymentId = info.lastInsertRowid;
+    if (req.offlineCapture) {
+      db.prepare(`UPDATE payments SET synced_at=datetime('now') WHERE id=?`).run(paymentId);
+      audit(req.user, 'sync_hors_ligne', 'payment', paymentId, { client_ref: clientRef, captured_at: req.offlineCapture });
+    }
 
     db.prepare(
       `INSERT INTO cash_movements (cash_session_id, payment_id, type, amount, payment_method, created_by)
@@ -327,14 +349,16 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
   });
 
   try {
-    const id = tx();
+    const id = tx.immediate();
     res.status(201).json({ id, receiptNumber: db.prepare('SELECT receipt_number FROM payments WHERE id=?').get(id).receipt_number });
   } catch (e) {
-    if (e.code === 'DUP') return res.status(409).json({ error: e.message });
+    if (e.code === 'CASH_OPEN_FORBIDDEN') return res.status(403).json({ error: e.message });
+    if (e.code === 'DUP' || e.code === 'AUTH_EXPIRED') return res.status(409).json({ error: e.message });
     if (e.code === 'SQLITE_CONSTRAINT_UNIQUE') return res.status(409).json({ error: 'Doublon détecté : ce versement est déjà enregistré' });
     throw e;
   }
-});
+}
+router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financier'), upload.single('justificatif'), createPayment);
 
 // ---------------------------------------------------------------- DOUBLE VALIDATION
 // Première validation : le caissier confirme la réception.
@@ -373,7 +397,8 @@ router.post('/:id/final-validation', authenticate, (req, res) => {
   const first = db.prepare(
     `SELECT validated_by FROM payment_validations WHERE payment_id=? AND step='premiere'`
   ).get(p.id);
-  if (first && first.validated_by === req.user.id) {
+  if (!first) return res.status(409).json({ error: 'Première validation manquante : validation définitive impossible' });
+  if (first.validated_by === req.user.id) {
     return res.status(403).json({ error: 'Sécurité : vous avez déjà validé la première étape de cette opération' });
   }
   const tx = db.transaction(() => {
@@ -506,46 +531,58 @@ router.post('/:id/mark-verified', authenticate, (req, res) => {
 // ---------------------------------------------------------------- synchronisation hors ligne
 router.post('/sync', requireRole('caissier'), (req, res) => {
   const items = req.body && req.body.items;
-  if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Aucune opération à synchroniser' });
+  if (req.body?.owner_user_id !== req.user.id) return res.status(403).json({ error: 'La file ne correspond pas à la session connectée' });
+  if (!Array.isArray(items) || !items.length || items.length > 100) return res.status(400).json({ error: 'Entre 1 et 100 opérations sont requises' });
   const db = getDb();
   const results = [];
-  const now = new Date().toISOString();
   for (const item of items) {
-    if (!item.client_ref) { results.push({ client_ref: item.client_ref, ok: false, error: 'client_ref manquant' }); continue; }
-    const dup = db.prepare('SELECT id FROM payments WHERE client_ref=?').get(item.client_ref);
-    if (dup) { results.push({ client_ref: item.client_ref, ok: false, error: 'Doublon ignoré (déjà synchronisé)', paymentId: dup.id }); continue; }
+    const ref = typeof item?.client_ref === 'string' ? item.client_ref : '';
+    if (!/^OFF-[A-Za-z0-9-]{8,120}$/.test(ref)) {
+      results.push({ client_ref: ref, ok: false, error: 'Référence hors ligne invalide' }); continue;
+    }
+    const body = {
+      clientRef: ref, driverId: Number(item.driver_id), vehicleId: item.vehicle_id ? Number(item.vehicle_id) : null,
+      amount: Number(item.amount), paymentMethod: item.payment_method, paymentDate: item.payment_date,
+      paymentTime: item.payment_time, transactionRef: item.transactionRef || null, note: item.note || null,
+    };
+    const date = body.paymentDate;
+    const dateValid = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0,10) === date;
+    if (!Number.isSafeInteger(body.driverId) || body.driverId <= 0 || (body.vehicleId !== null && (!Number.isSafeInteger(body.vehicleId) || body.vehicleId <= 0)) ||
+        !Number.isFinite(body.amount) || body.amount <= 0 || !dateValid ||
+        (body.paymentTime && !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(body.paymentTime))) {
+      results.push({ client_ref: ref, ok: false, error: 'Données de versement invalides' }); continue;
+    }
+    // Un acquittement perdu peut être redemandé, uniquement par le propriétaire
+    // et uniquement pour le même versement ; jamais créer une seconde opération.
+    const duplicate = () => {
+      const p = db.prepare('SELECT * FROM payments WHERE client_ref=?').get(ref);
+      if (!p) return null;
+      const method = body.paymentMethod === 'autre_mobile_money' ? 'autre_mobile' : body.paymentMethod;
+      if (p.cashier_id !== req.user.id || p.driver_id !== body.driverId || (p.vehicle_id || null) !== body.vehicleId ||
+          p.amount !== body.amount || p.payment_method !== method || p.payment_date !== date ||
+          (p.transaction_ref || null) !== body.transactionRef || (p.note || null) !== body.note) {
+        return { client_ref: ref, ok: false, error: 'Référence déjà utilisée ou données différentes' };
+      }
+      return { client_ref: ref, ok: true, alreadySynced: true, paymentId: p.id, receiptNumber: p.receipt_number };
+    };
+    const prior = duplicate();
+    if (prior) { results.push(prior); continue; }
+    // Exécuter exactement le même chemin métier que la saisie en ligne :
+    // unité, exceptions, caisse, mouvement, reçu, alertes et validation.
+    let response, status = 200;
+    const reply = { status(n) { status = n; return this; }, json(value) { response = value; return this; } };
     try {
-      const driver = db.prepare('SELECT * FROM drivers WHERE id=?').get(item.driver_id);
-      if (!driver) { results.push({ client_ref: item.client_ref, ok: false, error: 'Chauffeur introuvable' }); continue; }
-      const tx = db.transaction(() => {
-        const receiptNumber = nextReceiptNumber(db, item.payment_date || now.slice(0, 10));
-        const info = db.prepare(
-          `INSERT INTO payments (payment_ref, receipt_number, payment_date, payment_time, driver_id, vehicle_id,
-            unit_id, amount, payment_method, cashier_id, note, status, client_ref, synced_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,'enregistre',?,?)`
-        ).run(
-          `PAY-OFF-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
-          receiptNumber,
-          item.payment_date || now.slice(0, 10),
-          item.payment_time || now.slice(11, 19),
-          item.driver_id, item.vehicle_id || null,
-          driver.unit_id || null,
-          parseFloat(item.amount), item.payment_method, req.user.id,
-          `Synchronisé hors ligne — saisie le ${item.created_at || '?'}`,
-          item.client_ref, now
-        );
-        db.prepare(`INSERT INTO receipts (payment_id, receipt_number, content) VALUES (?,?,?)`)
-          .run(info.lastInsertRowid, receiptNumber, JSON.stringify({ offline: true }));
-        generateDailyCollections(db, item.payment_date || now.slice(0, 10));
-        audit(req.user, 'sync_hors_ligne', 'payment', info.lastInsertRowid, { client_ref: item.client_ref });
-        return info.lastInsertRowid;
-      });
-      const id = tx();
-      results.push({ client_ref: item.client_ref, ok: true, paymentId: id, receiptNumber: db.prepare('SELECT receipt_number FROM payments WHERE id=?').get(id).receipt_number });
+      createPayment({ user: req.user, body, file: null, offlineCapture: String(item.created_at || 'inconnue').slice(0, 64) }, reply);
+      if (status === 201) results.push({ client_ref: ref, ok: true, paymentId: response.id, receiptNumber: response.receiptNumber });
+      else if (status === 409 && duplicate()?.ok) results.push(duplicate());
+      else results.push({ client_ref: ref, ok: false, error: response?.error || 'Enregistrement refusé' });
     } catch (e) {
-      results.push({ client_ref: item.client_ref, ok: false, error: e.message });
+      const after = duplicate();
+      if (after?.ok) results.push(after);
+      else { console.error('[payments/sync] opération refusée:', e.message); results.push({ client_ref: ref, ok: false, error: 'Échec de synchronisation ; opération conservée localement' }); }
     }
   }
+  res.set('Cache-Control', 'no-store');
   res.json({ results });
 });
 
