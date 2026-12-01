@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, setTokens } from '../api.js';
-import Watermark from '../components/Watermark.jsx';
 
 export default function Login({ onLogin }) {
   const [username, setUsername] = useState('');
@@ -34,7 +33,6 @@ export default function Login({ onLogin }) {
 
   return (
     <div className="login-page">
-      <Watermark />
       <form className="login-card" onSubmit={submit}>
         <img className="logo-img" src="/ntl-logo.jpg" alt="NTL GESTION CAISSE — logo officiel NTL" />
         <div className="slogan">Votre partenaire de confiance, sur la route comme en affaires.</div>
