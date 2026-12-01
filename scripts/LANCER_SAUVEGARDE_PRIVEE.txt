@@ -1,1 +1,1 @@
-Exécution unique autorisée : saisies de production suspendues. Aucune base de test.
+Nouvelle tentative controlee avec pause des saisies confirmee.
