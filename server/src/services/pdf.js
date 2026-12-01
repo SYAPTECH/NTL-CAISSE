@@ -60,7 +60,7 @@ function baseDocument() {
   return doc;
 }
 
-// Affichage lisible de la méthode d'enregistrement du versement (code de base → libellé).
+// Affichage lisible de la méthode de versement (code de base → libellé).
 function fmtMethod(m) {
   const map = {
     especes: 'Espèces',
@@ -114,7 +114,7 @@ function receiptPdf(payment, driver, vehicle, cashier, options = {}) {
     ['Véhicule', vehicle ? `${vehicle.brand} ${vehicle.model} — ${vehicle.registration}` : '—'],
     ['Unité', payment.unit_name || '—'],
     ['Montant', `${payment.amount.toLocaleString('fr-FR')} ${config.currency}`],
-    ['Méthode d\'enregistrement du versement', fmtMethod(payment.payment_method)],
+    ['Méthode de versement', fmtMethod(payment.payment_method)],
     ['Caissier', cashier ? cashier.full_name : payment.cashier_name || '—'],
     ['Référence de transaction', payment.transaction_ref || '—'],
     ['Statut de validation', ({
@@ -256,7 +256,7 @@ function recusConsolidePdf(payments) {
       ['Véhicule', p.vehicle_registration ? `${p.vehicle_brand || ''} ${p.vehicle_model || ''} — ${p.vehicle_registration}` : '—'],
       ['Unité', p.unit_name || '—'],
       ['Montant', `${Number(p.amount).toLocaleString('fr-FR')} ${config.currency}`],
-      ['Méthode d\'enregistrement du versement', fmtMethod(p.payment_method)],
+      ['Méthode de versement', fmtMethod(p.payment_method)],
       ['Caissier', p.cashier_name || '—'],
       ['Référence', p.transaction_ref || '—'],
       ['Statut', statusLabel(p.status)],

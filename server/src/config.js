@@ -25,8 +25,9 @@ module.exports = {
   developer: 'SYAPTECH',
   currency: 'FCFA',
   timezone: 'Africa/Dakar',
-  // Identité visuelle — en-tête et pied de page de tous les documents générés.
-  devise: 'Votre partenaire de confiance, sur la route comme en affaire.',
+  // Identité visuelle NTL — logo officiel en couleur + slogan (§18).
+  // Slogan officiel : « Votre partenaire de confiance, sur la route comme en affaires. »
+  devise: 'Votre partenaire de confiance, sur la route comme en affaires.',
   address: 'KEUR MASSAR, ZONE MTOA',
   phone: '78 485 03 03',
 };

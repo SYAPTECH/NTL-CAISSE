@@ -31,7 +31,8 @@ export default function ChangePassword() {
   return (
     <div className="login-page">
       <form className="login-card" onSubmit={submit}>
-        <div className="logo">NTL</div>
+        <img className="logo-img" src="/ntl-logo.jpg" alt="NTL GESTION CAISSE — logo officiel NTL" />
+        <div className="slogan">Votre partenaire de confiance, sur la route comme en affaires.</div>
         <h1>NTL GESTION CAISSE</h1>
         <div className="sub">NDAW TRANSPORTS LOGISTIQUE — réinitialisation obligatoire</div>
         <div className="success-box">

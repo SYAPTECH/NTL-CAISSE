@@ -102,10 +102,11 @@ function Layout({ user, onLogout, children }) {
       <div className={'sidebar-overlay ' + (open ? 'show' : '')} onClick={() => setOpen(false)} />
       <aside className={'sidebar ' + (open ? 'open' : '')}>
         <div className="brand">
-          <div className="logo">NTL</div>
+          <img className="brand-logo" src="/ntl-logo.jpg" alt="NTL — logo officiel NTL" />
           <div>
             <b>NTL GESTION CAISSE</b>
             <small>NDAW TRANSPORTS LOGISTIQUE</small>
+            <span className="brand-slogan">Votre partenaire de confiance, sur la route comme en affaires.</span>
           </div>
         </div>
         <nav className="nav">

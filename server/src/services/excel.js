@@ -1,7 +1,39 @@
 const ExcelJS = require('exceljs');
+const fs = require('fs');
+const path = require('path');
 const config = require('../config');
 
-// Affichage lisible de la méthode d'enregistrement du versement (code → libellé).
+// Logo officiel NTL en couleur (§18) — chemins candidats (identique à pdf.js).
+const LOGO_CANDIDATES = [
+  path.join(__dirname, '..', '..', '..', 'uploads', 'LOGO NTL.jpg'),
+  path.join(__dirname, '..', '..', '..', 'data', 'assets', 'ntl-logo.jpg'),
+  path.join(__dirname, '..', '..', '..', 'client', 'dist', 'ntl-logo.jpg'),
+  path.join(__dirname, '..', '..', '..', 'client', 'public', 'ntl-logo.jpg'),
+];
+function logoPath() {
+  for (const p of LOGO_CANDIDATES) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+// Renvoi le logo NTL en couleur (buffer) pour insertion dans un classeur Excel.
+function logoBuffer() {
+  const src = logoPath();
+  if (!src) return null;
+  try { return fs.readFileSync(src); } catch (e) { return null; }
+}
+
+// Insère le logo officiel NTL en couleur dans une feuille (§18 — identité visuelle).
+// Position : à droite du titre/en-tête, sans chevauchement. Renvoie l'image insérée.
+function insertLogo(wb, ws, col, row = 0, width = 92, height = 54) {
+  const buf = logoBuffer();
+  if (!buf) return null;
+  const imageId = wb.addImage({ buffer: buf, extension: 'jpeg' });
+  ws.addImage(imageId, { tl: { col, row }, ext: { width, height } });
+  return imageId;
+}
+
+// Affichage lisible de la méthode de versement (code → libellé).
 function fmtMethod(m) {
   const map = {
     especes: 'Espèces',
@@ -88,6 +120,8 @@ async function buildWorkbook(title, columns, rows) {
   }
   ws.autoFilter = { from: { row: headerRowNum, column: colStart }, to: { row: headerRowNum, column: colStart + columns.length - 1 } };
   ws.views = [{ state: 'frozen', ySplit: headerRowNum }];
+  // Identité visuelle NTL — logo officiel en couleur à droite de l'en-tête (§18).
+  insertLogo(wb, ws, colStart + columns.length + 1, 0, 92, 54);
   return wb;
 }
 
@@ -124,7 +158,7 @@ async function receiptExcel(payment, driver, vehicle, cashier, options = {}) {
     ['Véhicule', vehicle ? `${vehicle.brand} ${vehicle.model} — ${vehicle.registration}` : '—'],
     ['Unité', payment.unit_name || '—'],
     ['Montant', `${Number(payment.amount).toLocaleString('fr-FR')} ${config.currency}`],
-    ['Méthode d\'enregistrement du versement', fmtMethod(payment.payment_method)],
+    ['Méthode de versement', fmtMethod(payment.payment_method)],
     ['Caissier', cashierName],
     ['Référence de transaction', payment.transaction_ref || '—'],
     ['Statut de validation', statusLabel],
@@ -150,6 +184,8 @@ async function receiptExcel(payment, driver, vehicle, cashier, options = {}) {
   });
   ws.getColumn(1).width = 26;
   ws.getColumn(2).width = 46;
+  // Identité visuelle NTL — logo officiel en couleur à droite de l'en-tête (§18).
+  insertLogo(wb, ws, 4, 0, 92, 54);
   // Pied de page identité NTL : adresse + contact.
   ws.headerFooter = {
     evenFooter: `&L${config.address} &RCONTACT : ${config.phone}&C&8${config.appName}`,
@@ -169,7 +205,7 @@ async function recusConsolideExcel(payments) {
     { header: 'Véhicule', key: 'vehicle_registration', width: 16 },
     { header: 'Unité', key: 'unit_name', width: 18 },
     { header: 'Montant (FCFA)', key: 'amount', width: 15 },
-    { header: 'Méthode d\'enregistrement du versement', key: 'payment_method', width: 20 },
+    { header: 'Méthode de versement', key: 'payment_method', width: 20 },
     { header: 'Caissier', key: 'cashier_name', width: 18 },
     { header: 'Référence', key: 'transaction_ref', width: 18 },
     { header: 'Statut', key: 'status', width: 20 },
@@ -248,6 +284,8 @@ async function arretCaisseExcel(data = {}) {
 
   ws.getColumn(1).width = 30;
   ws.getColumn(2).width = 46;
+  // Identité visuelle NTL — logo officiel en couleur à droite de l'en-tête (§18).
+  insertLogo(wb, ws, 4, 0, 92, 54);
   ws.headerFooter = {
     evenFooter: '&L' + config.address + ' &RCONTACT : ' + config.phone + '&C&8' + config.appName,
     oddFooter: '&L' + config.address + ' &RCONTACT : ' + config.phone + '&C&8' + config.appName,
