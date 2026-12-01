@@ -57,8 +57,13 @@ function setMontant(db, amount, by, note) {
     // Synchronisation : le montant officiel est propagé à tous les
     // chauffeurs actifs et véhicules actifs, pour que l'échéance journalière
     // reflète immédiatement la nouvelle politique de versement.
-    database.prepare(`UPDATE drivers SET daily_target_amount=?, updated_at=datetime('now') WHERE deleted_at IS NULL`).run(amt);
-    database.prepare(`UPDATE vehicles SET daily_target_amount=?, updated_at=datetime('now') WHERE deleted_at IS NULL`).run(amt);
+    // Exception : les entités avec un montant exceptionnel (target_exception=1)
+    // ne sont pas écrasées — une exception individuelle ne doit être
+    // écrasée par une sync générale qu'avec autorisation explicite.
+    database.prepare(`UPDATE drivers SET daily_target_amount=?, updated_at=datetime('now')
+      WHERE deleted_at IS NULL AND (target_exception IS NULL OR target_exception=0)`).run(amt);
+    database.prepare(`UPDATE vehicles SET daily_target_amount=?, updated_at=datetime('now')
+      WHERE deleted_at IS NULL AND (target_exception IS NULL OR target_exception=0)`).run(amt);
     return { oldAmount, newAmount: amt };
   });
   return tx();
@@ -91,10 +96,12 @@ function resynchroniser(db, by) {
   const amount = actif.amount;
   const tx = database.transaction(() => {
     const d = database.prepare(
-      `UPDATE drivers SET daily_target_amount=?, updated_at=datetime('now') WHERE deleted_at IS NULL`
+      `UPDATE drivers SET daily_target_amount=?, updated_at=datetime('now')
+       WHERE deleted_at IS NULL AND (target_exception IS NULL OR target_exception=0)`
     ).run(amount);
     const v = database.prepare(
-      `UPDATE vehicles SET daily_target_amount=?, updated_at=datetime('now') WHERE deleted_at IS NULL`
+      `UPDATE vehicles SET daily_target_amount=?, updated_at=datetime('now')
+       WHERE deleted_at IS NULL AND (target_exception IS NULL OR target_exception=0)`
     ).run(amount);
     // Journal d'audit du resync.
     database.prepare(

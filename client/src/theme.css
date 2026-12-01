@@ -496,10 +496,17 @@ td, th { padding: 9px 10px; }
   background-image: url('/ntl-logo.jpg');
   background-repeat: repeat;
   background-size: 340px auto;
-  /* rotation diagonale + opacité très faible pour rester discret (couleur NTL) */
+  /* Filigrane monochrome (§visuel) : une seule teinte, très discrète.
+     opacity 4 % (plage 3–5 %), logo presque imperceptible, proportions conservées. */
   transform: rotate(-18deg);
-  opacity: 0.06;
+  opacity: 0.04;
+  filter: grayscale(1);
   mix-blend-mode: multiply;
+}
+/* Thème sombre : le gris en multiply serait invisible sur fond sombre ;
+   en screen, le gris clair du filigrane apparaît discrètement. */
+html[data-theme="dark"] .ntl-watermark-img {
+  mix-blend-mode: screen;
 }
 /* S'assurer que le contenu reste au-dessus du filigrane */
 .app-shell, .login-page { position: relative; z-index: 1; }

@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
-const emptyForm = { vehicleIdentifier: '', registration: '', brand: '', model: '', type: 'camion', unitId: '', dailyTargetAmount: '', observations: '', status: 'en_service' };
+const emptyForm = { vehicleIdentifier: '', registration: '', brand: '', model: '', type: 'camion', unitId: '', dailyTargetAmount: '', observations: '', status: 'en_service', mode: 'auto', targetException: false };
 
 const TYPES = [
   { code: 'camion', label: 'Camion' },
@@ -33,11 +33,46 @@ export default function Vehicles() {
 
   const save = async () => {
     try {
-      const body = { ...form, unitId: form.unitId || null, dailyTargetAmount: Number(form.dailyTargetAmount) || 0 };
-      if (form.id) await api('PUT', `/vehicles/${form.id}`, body);
-      else await api('POST', '/vehicles', body);
+      // Mode ajout automatique : le système attribue le numéro (V001, V002…).
+      // Mode ajout manuel : l'identifiant saisi est vérifié (anti-doublon côté
+      // serveur + message explicatif).
+      const body = {
+        registration: form.registration,
+        brand: form.brand,
+        model: form.model,
+        type: form.type,
+        unitId: form.unitId || null,
+        dailyTargetAmount: Number(form.dailyTargetAmount) || 0,
+        observations: form.observations || '',
+        status: form.status,
+      };
+      if (form.id) {
+        // Modification : l'identifiant n'est jamais modifié (règle de numérotation).
+        // targetException : gestion de l'exception de montant.
+        body.targetException = !!form.targetException;
+        await api('PUT', `/vehicles/${form.id}`, body);
+      } else {
+        if (form.mode === 'manuel' && !String(form.vehicleIdentifier || '').trim()) {
+          throw new Error('En mode ajout manuel, veuillez saisir un numéro de véhicule');
+        }
+        // Mode auto : ne pas transmettre l'identifiant → attribution automatique.
+        if (form.mode === 'auto') delete body.vehicleIdentifier;
+        else body.vehicleIdentifier = form.vehicleIdentifier;
+        await api('POST', '/vehicles', body);
+      }
       setMsg('Véhicule enregistré'); setForm(null); list.reload();
     } catch (e) { setMsg(e.message); }
+  };
+
+  // Vérification immédiate de disponibilité d'un identifiant (mode manuel).
+  const [idCheck, setIdCheck] = useState(null);
+  const checkIdentifier = async (val) => {
+    const id = String(val || '').trim();
+    if (!id) { setIdCheck(null); return; }
+    try {
+      const r = await api('GET', `/vehicles/check-identifier?identifier=${encodeURIComponent(id)}`);
+      setIdCheck(r);
+    } catch (e) { setIdCheck({ available: false, error: e.message }); }
   };
 
   const applySuggestion = (s) => {
@@ -97,8 +132,41 @@ export default function Vehicles() {
       {form && (
         <Modal title={form.id ? 'Modifier le véhicule' : 'Ajouter un véhicule'} onClose={() => setForm(null)}
           footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Enregistrer</button></>}>
+          {!form.id && (
+            <div className="card" style={{ padding: 12, marginBottom: 14, background: 'var(--bg-soft)' }}>
+              <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>Choisissez la méthode d'attribution du numéro du véhicule :</div>
+              <div className="flex wrap" style={{ gap: 8 }}>
+                <button type="button" className={'btn sm ' + (form.mode === 'auto' ? '' : 'secondary')}
+                  onClick={() => { setForm({ ...form, mode: 'auto', vehicleIdentifier: '' }); setIdCheck(null); }}>
+                  🔧 Ajout automatique — numéro attribué par le système (V001, V002, …)
+                </button>
+                <button type="button" className={'btn sm ' + (form.mode === 'manuel' ? '' : 'secondary')}
+                  onClick={() => setForm({ ...form, mode: 'manuel' })}>
+                  ✍️ Ajout manuel — vous saisissez le numéro
+                </button>
+              </div>
+            </div>
+          )}
           <div className="row">
-            <Field label="Identifiant"><input value={form.vehicleIdentifier} onChange={(e) => setForm({ ...form, vehicleIdentifier: e.target.value })} /></Field>
+            <Field label="Identifiant">
+              {form.id ? (
+                <input value={form.vehicleIdentifier || ''} disabled />
+              ) : form.mode === 'auto' ? (
+                <input value="Attribué automatiquement (V001, V002, …)" disabled />
+              ) : (
+                <div>
+                  <input value={form.vehicleIdentifier} onChange={(e) => {
+                    setForm({ ...form, vehicleIdentifier: e.target.value });
+                    checkIdentifier(e.target.value);
+                  }} placeholder="Ex. V010" />
+                  {idCheck && (idCheck.available ? (
+                    <div className="muted" style={{ fontSize: 12, color: 'var(--green)' }}>✅ Numéro disponible — non attribué à un autre véhicule actif.</div>
+                  ) : (
+                    <div className="muted" style={{ fontSize: 12, color: 'var(--red)' }}>❌ {idCheck.error || 'Numéro déjà attribué'}</div>
+                  ))}
+                </div>
+              )}
+            </Field>
             <Field label="Immatriculation"><input value={form.registration} onChange={(e) => setForm({ ...form, registration: e.target.value })} /></Field>
           </div>
           <div className="row">
@@ -133,6 +201,13 @@ export default function Vehicles() {
             </Field>
             <Field label="Recette journalière (FCFA)"><input type="number" value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
           </div>
+          {form.id && (
+            <label className="field" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0', fontSize: 13 }}>
+              <input type="checkbox" checked={!!form.targetException}
+                onChange={(e) => setForm({ ...form, targetException: e.target.checked })} />
+              <span>Montant exceptionnel — <b>protégé</b> des synchronisations générales (ne sera pas écrasé)</span>
+            </label>
+          )}
           <Field label="Observations"><textarea rows={2} value={form.observations || ''} onChange={(e) => setForm({ ...form, observations: e.target.value })} /></Field>
         </Modal>
       )}

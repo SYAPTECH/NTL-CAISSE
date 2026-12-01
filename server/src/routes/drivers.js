@@ -122,8 +122,27 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
 router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
   const d = getDb().prepare('SELECT * FROM drivers WHERE id=?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Chauffeur introuvable' });
-  const { lastName, firstName, phone, unitId, dailyTargetAmount, observations, status } = req.body || {};
+  const { lastName, firstName, phone, unitId, dailyTargetAmount, observations, status, targetException } = req.body || {};
   const db = getDb();
+  // Gestion du montant : montant exceptionnel ou rétablissement du montant général.
+  // - targetException=true  + dailyTargetAmount : marque une exception individuelle
+  //   (protégée des synchronisations générales).
+  // - targetException=false : rétablit le montant officiel central (supprime l'exception).
+  const { getMontantActif } = require('../services/paymentAmounts');
+  let targetAmount = dailyTargetAmount !== undefined ? Number(dailyTargetAmount) : d.daily_target_amount;
+  let exceptionFinal = d.target_exception || 0;
+  const exceptionDelta = targetException !== undefined ? (targetException ? 1 : 0) : null;
+  if (exceptionDelta !== null) {
+    if (exceptionDelta === 1 && targetAmount <= 0) {
+      return res.status(400).json({ error: 'Un montant exceptionnel valide (> 0) est obligatoire' });
+    }
+    if (exceptionDelta === 0) {
+      // Réétablissement du montant général applicable.
+      const central = getMontantActif(db);
+      targetAmount = central ? central.amount : d.daily_target_amount;
+    }
+    exceptionFinal = exceptionDelta;
+  }
   // Protection : un responsable d'unité ne peut modifier qu'un chauffeur de sa propre unité.
   if (!inScope(req.user, d)) return res.status(403).json({ error: 'Accès refusé — ce chauffeur n\'appartient pas à votre unité/caisse' });
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
@@ -135,15 +154,22 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
     : (unitId !== undefined ? unitId : d.unit_id);
   db.prepare(
     `UPDATE drivers SET last_name=?, first_name=?, phone=?, unit_id=?, daily_target_amount=?, observations=?,
-       status=?, updated_at=datetime('now') WHERE id=?`
+       status=?, target_exception=?, updated_at=datetime('now') WHERE id=?`
   ).run(
     lastName || d.last_name, firstName || d.first_name,
     phone !== undefined ? phone : d.phone,
     unitIdFinal,
-    dailyTargetAmount !== undefined ? dailyTargetAmount : d.daily_target_amount,
+    targetAmount,
     observations !== undefined ? observations : d.observations,
-    status || d.status, req.params.id
+    status || d.status,
+    exceptionFinal,
+    req.params.id
   );
+  // Traçabilité de l'exception (historique clair : ancienne valeur, nouvelle valeur, motif).
+  if (exceptionDelta !== null) {
+    audit(req.user, exceptionDelta === 1 ? 'exception_montant_chauffeur' : 'retablir_montant_general_chauffeur',
+      'driver', d.id, { oldAmount: d.daily_target_amount, newAmount: targetAmount, targetException: exceptionDelta });
+  }
   audit(req.user, 'modification_chauffeur', 'driver', d.id, { status, unitId });
   res.json({ ok: true });
 });

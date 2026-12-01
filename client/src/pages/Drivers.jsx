@@ -3,7 +3,7 @@ import { api, fmtDate } from '../api.js';
 import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
-const emptyForm = { matricule: '', lastName: '', firstName: '', phone: '', unitId: '', vehicleId: '', entryDate: new Date().toISOString().slice(0, 10), dailyTargetAmount: '', observations: '' };
+const emptyForm = { matricule: '', lastName: '', firstName: '', phone: '', unitId: '', vehicleId: '', entryDate: new Date().toISOString().slice(0, 10), dailyTargetAmount: '', observations: '', targetException: false };
 
 export default function Drivers() {
   const { user } = useAuth();
@@ -29,8 +29,13 @@ export default function Drivers() {
   const save = async () => {
     try {
       const body = { ...form, unitId: form.unitId || null, vehicleId: form.vehicleId || null, dailyTargetAmount: Number(form.dailyTargetAmount) || 0 };
-      if (form.id) await api('PUT', `/drivers/${form.id}`, body);
-      else await api('POST', '/drivers', body);
+      if (form.id) {
+        // Exception de montant : protégée des synchronisations générales.
+        body.targetException = !!form.targetException;
+        await api('PUT', `/drivers/${form.id}`, body);
+      } else {
+        await api('POST', '/drivers', body);
+      }
       setMsg('Chauffeur enregistré'); setForm(null); list.reload();
     } catch (e) { setMsg(e.message); }
   };
@@ -106,6 +111,13 @@ export default function Drivers() {
               options={[{ value: '', label: '—' }, ...vehicles.map((v) => ({ value: v.id, label: `${v.registration} — ${v.brand} ${v.model}` }))]} /></Field>
             <Field label="Recette journalière (FCFA)"><input type="number" value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
           </div>
+          {form.id && (
+            <label className="field" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0', fontSize: 13 }}>
+              <input type="checkbox" checked={!!form.targetException}
+                onChange={(e) => setForm({ ...form, targetException: e.target.checked })} />
+              <span>Montant exceptionnel — <b>protégé</b> des synchronisations générales (ne sera pas écrasé)</span>
+            </label>
+          )}
           <Field label="Date d'entrée"><input type="date" value={form.entryDate} onChange={(e) => setForm({ ...form, entryDate: e.target.value })} /></Field>
           <Field label="Observations"><textarea rows={2} value={form.observations || ''} onChange={(e) => setForm({ ...form, observations: e.target.value })} /></Field>
         </Modal>

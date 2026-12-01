@@ -23,6 +23,21 @@ router.get('/modeles', (req, res) => {
   res.json({ marques_modeles: MARQUES_MODELES, types: TYPES_AUTORISES });
 });
 
+// Vérification immédiate de disponibilité d'un identifiant (mode ajout manuel).
+// Réponse : { available, error }. Vérifie le pool centralisé (anti-doublon).
+router.get('/check-identifier', (req, res) => {
+  const identifier = String(req.query.identifier || '').trim();
+  if (!identifier) return res.json({ available: false, error: 'Identifiant requis' });
+  const db = getDb();
+  const row = db.prepare(
+    `SELECT * FROM identifier_pool WHERE type='vehicle' AND identifier=?`
+  ).get(identifier);
+  if (row && row.status === 'actif') {
+    return res.json({ available: false, error: `Le numéro ${identifier} est déjà attribué à un véhicule actif. Choisissez un autre numéro.` });
+  }
+  res.json({ available: true, error: null });
+});
+
 router.get('/', (req, res) => {
   const db = getDb();
   const { unitId, status, q } = req.query;
@@ -114,26 +129,36 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   // Attribution automatique d'un identifiant unique via le pool centralisé
   // si l'utilisateur ne fournit pas d'identifiant.
   // Montant : celui fourni, sinon le montant officiel central (pas de 0).
+  // Tout est transactionnel : si l'attribution de l'identifiant échoue
+  // (doublon), la création du véhicule est annulée (rollback) — aucune ligne
+  // partielle n'est laissée.
   try {
-    const central = getMontantActif(db);
-    const target = dailyTargetAmount !== undefined && dailyTargetAmount !== null && Number(dailyTargetAmount) > 0
-      ? Number(dailyTargetAmount)
-      : (central ? central.amount : 0);
-    const vehInfo = db.prepare(
-      `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
-       VALUES ('(auto)',?,?,?,?,?,?,?)`
-    ).run(registration, brandFinal, modelFinal, typeVal, unitIdFinal, target, observations || null);
-    const vehId = vehInfo.lastInsertRowid;
-    // Toujours enregistrer l'identifiant dans le pool centralisé :
-    // fourni explicitement (validation d'unicité) ou auto-généré.
-    const identifierFinal = attribuerIdentifiant(
-      db, 'vehicle', vehId, `Véhicule ${registration}`,
-      vehicleIdentifier && String(vehicleIdentifier).trim() ? vehicleIdentifier : null
-    );
-    db.prepare('UPDATE vehicles SET vehicle_identifier=? WHERE id=?').run(identifierFinal, vehId);
-    audit(req.user, 'creation_vehicule', 'vehicle', vehId, { registration, identifier: identifierFinal });
+    const tx = db.transaction(() => {
+      const central = getMontantActif(db);
+      const target = dailyTargetAmount !== undefined && dailyTargetAmount !== null && Number(dailyTargetAmount) > 0
+        ? Number(dailyTargetAmount)
+        : (central ? central.amount : 0);
+      const vehInfo = db.prepare(
+        `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
+         VALUES ('(auto)',?,?,?,?,?,?,?)`
+      ).run(registration, brandFinal, modelFinal, typeVal, unitIdFinal, target, observations || null);
+      const vehId = vehInfo.lastInsertRowid;
+      // Toujours enregistrer l'identifiant dans le pool centralisé :
+      // fourni explicitement (validation d'unicité) ou auto-généré.
+      const identifierFinal = attribuerIdentifiant(
+        db, 'vehicle', vehId, `Véhicule ${registration}`,
+        vehicleIdentifier && String(vehicleIdentifier).trim() ? vehicleIdentifier : null
+      );
+      db.prepare('UPDATE vehicles SET vehicle_identifier=? WHERE id=?').run(identifierFinal, vehId);
+      audit(req.user, 'creation_vehicule', 'vehicle', vehId, { registration, identifier: identifierFinal });
+      return { vehId, identifierFinal };
+    });
+    const { vehId, identifierFinal } = tx();
     res.status(201).json({ id: vehId, vehicle_identifier: identifierFinal });
   } catch (e) {
+    if (e.code === 'INUSE') {
+      return res.status(409).json({ error: `${e.message}. Choisissez un autre numéro ou utilisez l'ajout automatique.` });
+    }
     res.status(409).json({ error: 'Véhicule déjà existant (identifiant ou immatriculation déjà utilisé)' });
   }
 });
@@ -142,7 +167,25 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
   const db = getDb();
   const v = db.prepare('SELECT * FROM vehicles WHERE id=?').get(req.params.id);
   if (!v) return res.status(404).json({ error: 'Véhicule introuvable' });
-  const { brand, model, type, unitId, status, dailyTargetAmount, observations } = req.body || {};
+  const { brand, model, type, unitId, status, dailyTargetAmount, observations, targetException } = req.body || {};
+  // Gestion du montant : montant exceptionnel ou rétablissement du montant général.
+  // - targetException=true  + dailyTargetAmount : marque une exception individuelle
+  //   (protégée des synchronisations générales).
+  // - targetException=false : rétablit le montant officiel central (supprime l'exception).
+  const { getMontantActif } = require('../services/paymentAmounts');
+  let targetAmount = dailyTargetAmount !== undefined ? Number(dailyTargetAmount) : v.daily_target_amount;
+  let exceptionFinal = v.target_exception || 0;
+  const exceptionDelta = targetException !== undefined ? (targetException ? 1 : 0) : null;
+  if (exceptionDelta !== null) {
+    if (exceptionDelta === 1 && targetAmount <= 0) {
+      return res.status(400).json({ error: 'Un montant exceptionnel valide (> 0) est obligatoire' });
+    }
+    if (exceptionDelta === 0) {
+      const central = getMontantActif(db);
+      targetAmount = central ? central.amount : v.daily_target_amount;
+    }
+    exceptionFinal = exceptionDelta;
+  }
   // Protection : un responsable d'unité ne peut modifier qu'un véhicule de sa propre unité.
   if (!inScope(req.user, v)) return res.status(403).json({ error: 'Accès refusé — ce véhicule n\'appartient pas à votre unité/caisse' });
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
@@ -157,16 +200,22 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
     ? req.user.unit_id
     : (unitId !== undefined ? unitId : v.unit_id);
   db.prepare(
-    `UPDATE vehicles SET brand=?, model=?, type=?, unit_id=?, status=?, daily_target_amount=?, observations=?, updated_at=datetime('now')
+    `UPDATE vehicles SET brand=?, model=?, type=?, unit_id=?, status=?, daily_target_amount=?, observations=?, target_exception=?, updated_at=datetime('now')
      WHERE id=?`
   ).run(
     brand || v.brand, model || v.model, typeFinal,
     unitIdFinal,
     status || v.status,
-    dailyTargetAmount !== undefined ? dailyTargetAmount : v.daily_target_amount,
+    targetAmount,
     observations !== undefined ? observations : v.observations,
+    exceptionFinal,
     req.params.id
   );
+  // Traçabilité de l'exception (historique clair).
+  if (exceptionDelta !== null) {
+    audit(req.user, exceptionDelta === 1 ? 'exception_montant_vehicule' : 'retablir_montant_general_vehicule',
+      'vehicle', v.id, { oldAmount: v.daily_target_amount, newAmount: targetAmount, targetException: exceptionDelta });
+  }
   audit(req.user, 'modification_vehicule', 'vehicle', v.id, { status, unitId });
   res.json({ ok: true });
 });
