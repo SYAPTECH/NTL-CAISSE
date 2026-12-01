@@ -33,11 +33,15 @@
 | 19 | **Page de connexion — fond d'image officielle** (camion + Suzuki Dzire, sans drapeau du Sénégal, formulaire lisible) | **À IMPLÉMENTER** | Vérification du fond, du voile, de la lisibilité | ❌ Fond dégradé navy (pas l'image fournie) | Image fournie optimisée (`login-background.jpg`, 162 KB, 1672×941) appliquée en fond ; voile rgba(0,0,0,35 %) ; **drapeau du Sénégal vérifié absent** par analyse ; formulaire z-index au-dessus du voile | **IMPLÉMENTÉ ET TESTÉ** |
 | 20 | **Filigrane logo NTL sur toutes les interfaces post-connexion** (transparence 5–8 %, arrière-plan, non devant le contenu, adapté aux écrans) | **À VÉRIFIER/AFFINER** | Vérification opacité, positionnement, responsive, absence sur la connexion | ❌ Filigrane présent **aussi sur la page de connexion** (exclu par la consigne) ; taille fixe sur mobile | Retrait du filigrane de la page de connexion ; filigrane confirmé sur Layout + ChangePassword ; opacité **6 %** (plage 5–8 %); z-index 0 (derrière le contenu) ; tailles adaptées (340/240/180 px) | **IMPLÉMENTÉ ET TESTÉ** |
 
-**Bilan :** 13 **CONFORME**, 6 **CORRIGÉ/IMPLÉMENTÉ ET TESTÉ**, 0 NON IMPLÉMENTÉ, 0 NON TESTÉ. (16 sections + §18 + §19–20 visuelles.)
+| 21 | **Filigrane logo NTL — monochrome, très discret (3–5 %)** sur toutes les interfaces post-connexion | **À CORRIGER** | Vérification opacité, monochrome, thème clair/sombre, proportions | ❌ Filigrane en **couleur** à 6 % ; non adapté au thème sombre | Filigrane **monochrome** (`grayscale(1)`) à **4 %** ; mix-blend-mode adapté (multiply thème clair / screen thème sombre) ; proportions conservées ; z-index 0 (jamais devant le contenu) | **CORRIGÉ ET TESTÉ** |
+| 22 | **Ajout véhicule — mode automatique / manuel** (anti-doublon même simultané) | **À IMPLÉMENTER** | Test auto, manuel, doublon, réattribution | ❌ Formulaire à saisie unique ; pas de vérification immédiate du doublon | Formulaire avec **deux options** (🔧 Ajout automatique / ✍️ Ajout manuel) ; numéro auto attribué (V001, V002…) via pool transactionnel ; saisie manuelle avec **vérification immédiate** côté serveur (`/check-identifier`) + message explicatif en cas de doublon | **IMPLÉMENTÉ ET TESTÉ** |
+| 23 | **Automatisation du montant de versement à l'ajout chauffeur/véhicule + exceptions** | **À IMPLÉMENTER** | Test définition, application auto, sync, exception, rétablissement | ❌ Sync générale écrasait **toute** exception individuelle | Migration `010_target_exception` ; montant central auto-appliqué à la création (chauffeur **et** véhicule) ; sync générale **protégée des exceptions** (`target_exception=1` non écrasé) ; marquage/rétablissement de l'exception avec historique ; **les anciens versements inchangés** | **IMPLÉMENTÉ ET TESTÉ** |
+
+**Bilan :** 13 **CONFORME**, 9 **CORRIGÉ/IMPLÉMENTÉ ET TESTÉ**, 0 NON IMPLÉMENTÉ, 0 NON TESTÉ. (16 sections + §18 + §19–23.)
 
 ---
 
-## 2. PROBLÈMES IDENTIFIÉS ET CORRECTIONS (8)
+## 2. PROBLÈMES IDENTIFIÉS ET CORRECTIONS (11)
 
 1. **Exports PDF/Excel des Charges → HTTP 500** (section 7)
    - **Cause :** dans `server/src/services/charges.js`, le filtre d'unité utilisait `c.unit_id`, mais l'alias de la table `payment_charges` est `ch` (colonne inexistante). SQL `no such column: c.unit_id`.
@@ -72,7 +76,19 @@
    - **Cause :** le filigrane était rendu **aussi sur la page de connexion**, mais la consigne exige qu'il n'apparaisse que **après authentification**. Taille fixe non adaptée aux petits écrans.
    - **Correction :** retrait de `<Watermark />` de `Login.jsx` ; ajout du filigrane à la page de réinitialisation du mot de passe (`ChangePassword.jsx`, accessible après authentification) ; opacité confirmée à **6 %** (plage 5–8 %) ; positionnement derrière tout le contenu (z-index 0, `pointer-events: none`) ; tailles adaptées par médias queries (340 px PC / 240 px ≤ 767 px / 180 px ≤ 480 px).
 
-**Commits déployés :** `7b33981` (charges + notification électronique), `f9b770b` (rotation backups), `d6a5bea` (libellé + notifications rejet/exception), `59bab4f` (rebuild), **`b14df28`** (§18 identité visuelle — logo couleur + slogan + libellés §5), **`b934c48`** (§19–20 fond connexion + filigrane post-connexion). **Déploy prod `live`**.
+9. **Filigrane logo NTL — monochrome et très discret** (§21)
+   - **Cause :** le filigrane des interfaces post-connexion était en couleur à 6 %, non adapté aux deux thèmes.
+   - **Correction :** filigrane **monochrome** (`filter: grayscale(1)`) avec **4 %** d'opacité (plage 3–5 %) ; `mix-blend-mode` adapté au thème (multiply en clair, screen en sombre) ; proportions conservées (background-size) ; z-index 0 + `pointer-events: none` (jamais devant le contenu). Le **logo couleur reste intact** dans les en-têtes, factures et documents — seul le filigrane est monochrome.
+
+10. **Ajout véhicule — mode automatique / manuel avec anti-doublon** (§22)
+   - **Cause :** le formulaire ne proposait qu'une saisie libre de l'identifiant sans vérification explicite ni choix de mode ; une ligne `(auto)` temporaire pouvait rester en cas d'échec d'attribution (doublon), bloquant les créations suivantes.
+   - **Correction :** formulaire avec **deux options explicites** (🔧 Ajout automatique — numéro attribué par le système / ✍️ Ajout manuel — saisie + vérification). Route `GET /vehicles/check-identifier` pour la vérification immédiate du doublon ; message explicatif en cas de refus (identifiant ou immatriculation déjà utilisé). Création **transactionnelle** (rollback complet si l'attribution échoue). Règles de numérotation respectées : identifiant unique, modification ne change pas l'identifiant, suppression ne réutilise pas automatiquement, réattribution possible.
+
+11. **Automatisation du montant de versement + exceptions** (§23)
+   - **Cause :** la synchronisation générale du montant écrasait **toutes** les valeurs individuelles, y compris les exceptions demandées.
+   - **Correction :** migration `010_target_exception` (colonne `target_exception` sur `drivers` et `vehicles`). Montant central **auto-appliqué à la création** de chauffeur **et** de véhicule. La sync générale (`setMontant`/`resynchroniser`) **ne touche pas** les entités avec `target_exception=1`. Marquage/rétablissement de l'exception côté serveur avec **historique** (audit `exception_montant_*` / `retablir_montant_general_*`). **Les anciens versements restent inchangés** (montant applicable au moment de l'enregistrement).
+
+**Commits déployés :** `7b33981` (charges + notification électronique), `f9b770b` (rotation backups), `d6a5bea` (libellé + notifications rejet/exception), `59bab4f` (rebuild), **`b14df28`** (§18 identité visuelle), **`b934c48`** (§19–20 fond connexion + filigrane), **`babf84a`** (§21–23 filigrane monochrome + véhicules auto/manuel + exceptions de montant), **`5a1832c`** (message explicatif de doublon). **Déploy prod `live`**.
 
 ---
 
@@ -80,6 +96,10 @@
 
 - `server/src/services/charges.js` — correction SQL (alias `p.unit_id`).
 - `server/src/routes/payments.js` — champ `payment_method` dans `pendingRow` ; appel `alertRejet` dans `reject`.
+- `server/src/db/migrations/010_target_exception.sql` — **§23** : colonnes `target_exception` sur `drivers` et `vehicles` (exceptions de montant protégées).
+- `server/src/services/paymentAmounts.js` — **§23** : `setMontant` et `resynchroniser` excluent les entités à `target_exception=1` (exceptions non écrasées).
+- `server/src/routes/vehicles.js` — **§22** : route `GET /check-identifier` (vérification doublon) ; création **transactionnelle** (rollback si attribution échoue) ; message explicatif de doublon ; **§23** : gestion de `targetException` dans `PUT /:id`.
+- `server/src/routes/drivers.js` — **§23** : gestion de `targetException` dans `PUT /:id` (marquage + rétablissement du montant général + historique).
 - `server/src/config.js` — **§18** : devise officialisée « Votre partenaire de confiance, sur la route comme en affaires. » (coquille corrigée).
 - `server/src/services/excel.js` — **§18** : fonctions `logoPath`/`logoBuffer`/`insertLogo` ; insertion du logo NTL en couleur dans `buildWorkbook`, reçus et arrêtés ; **§5** : libellés « Méthode de versement » corrigés.
 - `server/src/services/pdf.js` — **§5** : libellés « Méthode de versement » corrigés (commentaires + reçus consolidés).
@@ -120,14 +140,16 @@
 - **Service worker :** `sw.js` v3 déployé. **Rechargement forcé (Ctrl+Shift+R) requis une fois.**
 - **Identité visuelle §18 :** logo officiel NTL **en couleur** (JPEG 1182×699, non pixellisé, `object-fit: contain`) sur la page de connexion, l'en-tête (sidebar) et les documents ; **slogan** « Votre partenaire de confiance, sur la route comme en affaires. » sur la connexion, l'en-tête et tous les documents ; **filigrane en couleur** ; **adaptation responsive** (ordinateur, tablette, téléphone) via media queries (logo réduit sur mobile < 600 px).
 - **Fond de connexion §19 :** image fournie (camion + Suzuki Dzire sur autoroute urbaine) en fond `cover` fixe ; voile 35 % ; **pas de drapeau du Sénégal** (vérifié par analyse) ; formulaire parfaitement lisible ; **l'image n'est pas appliquée aux tableaux de bord**.
-- **Filigrane §20 :** logo NTL officiel en arrière-plan de **toutes les interfaces post-connexion** (Layout + ChangePassword), **6 %** d'opacité, **derrière** tout le contenu (z-index 0, `pointer-events: none`), adapté aux écrans (340/240/180 px), **absent de la page de connexion**.
+- **Filigrane §20–21 :** logo NTL officiel en arrière-plan de **toutes les interfaces post-connexion** (Layout + ChangePassword), **monochrome** à **4 %** d'opacité (plage 3–5 %), **derrière** tout le contenu (z-index 0, `pointer-events: none`), adapté aux écrans (340/240/180 px) **et aux deux thèmes** (multiply clair / screen sombre), **absent de la page de connexion**. Le logo **couleur reste intact** dans les en-têtes, factures et documents.
+- **Formulaire véhicule §22 :** choix **Ajout automatique** (numéro V001, V002… attribué par le système, anti-doublon même en création simultanée) **ou Ajout manuel** (saisie + vérification immédiate du doublon + message explicatif). Marques/modèles existants conservés + saisie libre « Autre ».
+- **Montant de versement §23 :** montant central défini par Direction/Admin, **auto-appliqué à la création** de chauffeur **et** de véhicule ; synchronisation générale immédiate sur tous les actifs ; **exceptions individuelles** protégées (marquage, historique, rétablissement du montant général) ; **les anciens versements inchangés**.
 - **Tests :** `run-tests.js` → **78/78 réussis**. `test-cahier-charges.js` → **25/25 réussis** (base préparée).
 
 ---
 
 ## 7. RÈSTE À FAIRE / NOTES
 
-- **Aucun point critique en suspens.** Toutes les **16 sections + §18 + §19–20 visuelles** sont conformes, implémentées ou corrigées et testées. **Tout est OK.**
+- **Aucun point critique en suspens.** Toutes les **16 sections + §18 + §19–23** sont conformes, implémentées ou corrigées et testées. **Tout est OK.**
 - **Précondition de test :** `test-cahier-charges.js` n'est pas itératif — nécessite une base préparée (versement + session clôturée + V001/V002/V004 supprimés) pour passer à 25/25.
 - **Endpoint notifications :** le chemin correct est **`/api/alerts**` (pas `/api/notifications`).
 - **Logo NTL :** le fichier original `client/public/ntl-logo.jpg` (déjà présent dans le projet) est utilisé en couleur — aucun nouveau logo créé, identité graphique inchangée.
