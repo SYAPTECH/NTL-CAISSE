@@ -315,6 +315,7 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
     // Alertes : versement en attente (4) + électronique à vérifier (8, aucune vérification automatique n'est fabriquée).
     const pendingRow = {
       id: paymentId, receipt_number: receiptNumber, amount: amt,
+      payment_method: paymentMethodNorm,
       unit_id: driver.unit_id, driver_name: `${driver.last_name} ${driver.first_name}`,
     };
     const financier = db.prepare(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.code='financier' AND u.is_active=1 LIMIT 1`).get();
