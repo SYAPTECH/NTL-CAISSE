@@ -156,8 +156,13 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
     const { vehId, identifierFinal } = tx();
     res.status(201).json({ id: vehId, vehicle_identifier: identifierFinal });
   } catch (e) {
+    // Identifiant déjà attribué (INUSE) ou contrainte UNIQUE (identifiant ou
+    // immatriculation déjà utilisé) : message explicatif, création refusée.
     if (e.code === 'INUSE') {
       return res.status(409).json({ error: `${e.message}. Choisissez un autre numéro ou utilisez l'ajout automatique.` });
+    }
+    if (e.code && e.code.startsWith('SQLITE_CONSTRAINT')) {
+      return res.status(409).json({ error: "Ce numéro de véhicule ou cette immatriculation est déjà utilisé par un autre véhicule actif. Choisissez un autre numéro ou utilisez l'ajout automatique." });
     }
     res.status(409).json({ error: 'Véhicule déjà existant (identifiant ou immatriculation déjà utilisé)' });
   }
