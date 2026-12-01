@@ -221,14 +221,15 @@ tr:hover td { background: var(--surface-2); }
 .modal .close { background: none; border: none; font-size: 22px; cursor: pointer; color: var(--text-muted); }
 
 /* ---------- login ---------- */
-/* Fond de la page de connexion : référence visuelle définitive NTL
-   (route dakaroise, camion NTL, Suzuki Dzire grise, Suzuki Celerio bleue,
-   paysage urbain, logo NTL + slogan). Luminosité et couleurs conservées. */
+/* Fond de la page de connexion : référence visuelle définitive NTL nettoyée
+   (aucun formulaire incrusté dans l'image : route dakaroise, camion NTL,
+   Suzuki Dzire grise, Suzuki Celerio bleue, paysage urbain, logo NTL + slogan). */
 .login-page {
   min-height: 100vh; display: grid; place-items: center;
-  background-image: url('/login-background.jpg');
+  background-image: url('/login-background.jpg?v=4');
   background-size: cover;
   background-position: center;
+  background-repeat: no-repeat;
   background-attachment: fixed;
   padding: 20px;
 }
@@ -257,8 +258,10 @@ tr:hover td { background: var(--surface-2); }
 .login-card {
   position: relative;
   z-index: 1;
-  background: #ffffff; border-radius: 12px;
-  width: 100%; max-width: 420px; margin: 0 auto; padding: 36px 32px;
+  background: #ffffff;
+  color: #1c2733;
+  border-radius: 12px;
+  width: 100%; max-width: 424px; margin: 0 auto; padding: 34px 30px;
 }
 .login-card .logo-img {
   width: 190px; height: auto; max-width: 100%;
@@ -270,12 +273,24 @@ tr:hover td { background: var(--surface-2); }
   text-align: center;
   font-style: italic;
   font-size: 12px;
-  color: var(--text-muted);
+  color: #5b6b7b;
   margin: 0 auto 16px;
   max-width: 340px;
   line-height: 1.3;
 }
-.login-card h1 { text-align: center; margin: 0 0 4px; color: var(--navy); }
+.login-card h1 { text-align: center; margin: 0 0 4px; color: #0f2e4c; }
+.login-card label.field > span { color: #334155; }
+.login-card input {
+  background: #f8fafc;
+  color: #1c2733;
+  border-color: #d4dce6;
+}
+.login-card .btn {
+  background: #0f2e4c;
+  color: #ffffff;
+}
+.login-card .btn:hover { background: #1a3a5c; }
+.login-card .hint { color: #5b6b7b; }
 
 /* Champs de connexion avec icônes (référence visuelle). */
 .login-card .input-with-icon {
@@ -297,7 +312,7 @@ tr:hover td { background: var(--surface-2); }
 .login-card .pwd-wrap .input-with-icon input {
   padding-left: 38px;
 }
-.login-card .sub { text-align: center; color: var(--text-muted); margin-bottom: 24px; font-size: 13px; }
+.login-card .sub { text-align: center; color: #5b6b7b; margin-bottom: 24px; font-size: 13px; }
 .error-box { background: var(--red-soft); color: var(--red); padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
 .hint { font-size: 12px; color: var(--text-muted); margin-top: 16px; text-align: center; }
 
@@ -472,8 +487,14 @@ td, th { padding: 9px 10px; }
 }
 
 /* ============================ LOGIN ============================ */
+@media (max-width: 1023px) {
+  .login-page { background-attachment: scroll; padding: 16px; }
+  .login-frame { max-width: 420px; }
+}
 @media (max-width: 599px) {
-  .login-card { padding: 24px 20px; border-radius: 12px; }
+  .login-page { padding: 12px; }
+  .login-frame { padding: 6px; border-radius: 14px; max-width: 100%; }
+  .login-card { padding: 24px 18px; border-radius: 10px; }
   .login-card .logo-img { width: 150px; }
   .login-card .slogan { font-size: 10.5px; }
   .login-card h1 { font-size: 19px; }

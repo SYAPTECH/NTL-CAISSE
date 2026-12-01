@@ -173,22 +173,28 @@ export default function App() {
     const token = getToken();
     if (!token) { setLoading(false); return; }
     api('GET', '/auth/me').then((u) => { setUser(u); setLoading(false); })
-      .catch(() => { setUser(null); setLoading(false); });
+      .catch(() => { clearTokens(); setUser(null); setLoading(false); });
   }, []);
 
   const onLogout = async () => {
     try { await api('POST', '/auth/logout', { refreshToken: localStorage.getItem('ntl_refresh') }); } catch (e) { /* ignore */ }
     clearTokens();
     setUser(null);
-    navigate('/login');
+    navigate('/login', { replace: true });
   };
 
-  if (loading) return <div className="login-page"><div className="login-card">Chargement…</div></div>;
+  if (loading) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--bg)', color: 'var(--text-muted)', fontSize: 14 }}>
+        Chargement…
+      </div>
+    );
+  }
   if (!user) return (
     <AuthCtx.Provider value={{ user, setUser }}>
       <Routes>
         <Route path="/login" element={<Login onLogin={setUser} />} />
-        <Route path="*" element={<Navigate to="/login" />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </AuthCtx.Provider>
   );
@@ -204,36 +210,46 @@ export default function App() {
     );
   }
 
+  // Vérifie que la route demandée est autorisée pour le profil connecté (selon NAV).
+  const navRolesByPath = Object.fromEntries(NAV.flatMap((g) => g.items.map((it) => [it.to, it.roles])));
+  const guard = (path, element) => {
+    const allowed = navRolesByPath[path];
+    if (allowed && !allowed.includes(user.role_code)) {
+      return <Navigate to="/" replace />;
+    }
+    return element;
+  };
+
   return (
     <AuthCtx.Provider value={{ user, setUser }}>
       <Layout user={user} onLogout={onLogout}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/drivers" element={<Drivers />} />
-          <Route path="/vehicles" element={<Vehicles />} />
-          <Route path="/assignments" element={<Assignments />} />
-          <Route path="/rest-days" element={<RestDays />} />
-          <Route path="/units" element={<Units />} />
-          <Route path="/users" element={<Users />} />
-          <Route path="/roles" element={<Roles />} />
+          <Route path="/drivers" element={guard('/drivers', <Drivers />)} />
+          <Route path="/vehicles" element={guard('/vehicles', <Vehicles />)} />
+          <Route path="/assignments" element={guard('/assignments', <Assignments />)} />
+          <Route path="/rest-days" element={guard('/rest-days', <RestDays />)} />
+          <Route path="/units" element={guard('/units', <Units />)} />
+          <Route path="/users" element={guard('/users', <Users />)} />
+          <Route path="/roles" element={guard('/roles', <Roles />)} />
           <Route path="/profile" element={<Profile />} />
-          <Route path="/targets" element={<Targets />} />
-          <Route path="/payments" element={<Payments />} />
-          <Route path="/charges" element={<Charges />} />
-          <Route path="/cash" element={<Cash />} />
-          <Route path="/arret-caisse" element={<ArretCaisse />} />
-          <Route path="/exceptions" element={<Exceptions />} />
-          <Route path="/reports" element={<Reports />} />
-          <Route path="/documents" element={<BulkDocs />} />
-          <Route path="/alerts" element={<Alerts />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/audit" element={<Audit />} />
-          <Route path="/backups" element={<Backups />} />
-          <Route path="/admin/identifiants" element={<AdminIdentifiers />} />
-          <Route path="/admin/remplacements" element={<AdminReplacements />} />
-          <Route path="/admin/montants" element={<AdminAmounts />} />
-          <Route path="/marques" element={<Marques />} />
-          <Route path="*" element={<Navigate to="/" />} />
+          <Route path="/targets" element={guard('/targets', <Targets />)} />
+          <Route path="/payments" element={guard('/payments', <Payments />)} />
+          <Route path="/charges" element={guard('/charges', <Charges />)} />
+          <Route path="/cash" element={guard('/cash', <Cash />)} />
+          <Route path="/arret-caisse" element={guard('/arret-caisse', <ArretCaisse />)} />
+          <Route path="/exceptions" element={guard('/exceptions', <Exceptions />)} />
+          <Route path="/reports" element={guard('/reports', <Reports />)} />
+          <Route path="/documents" element={guard('/documents', <BulkDocs />)} />
+          <Route path="/alerts" element={guard('/alerts', <Alerts />)} />
+          <Route path="/settings" element={guard('/settings', <Settings />)} />
+          <Route path="/audit" element={guard('/audit', <Audit />)} />
+          <Route path="/backups" element={guard('/backups', <Backups />)} />
+          <Route path="/admin/identifiants" element={guard('/admin/identifiants', <AdminIdentifiers />)} />
+          <Route path="/admin/remplacements" element={guard('/admin/remplacements', <AdminReplacements />)} />
+          <Route path="/admin/montants" element={guard('/admin/montants', <AdminAmounts />)} />
+          <Route path="/marques" element={guard('/marques', <Marques />)} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>
     </AuthCtx.Provider>

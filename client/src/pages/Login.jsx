@@ -12,17 +12,23 @@ export default function Login({ onLogin }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    const u = (username || e.currentTarget.elements.username?.value || '').trim();
+    const p = password || e.currentTarget.elements.password?.value || '';
+    if (!u || !p) {
+      setError("Veuillez renseigner votre nom d'utilisateur et votre mot de passe.");
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      const data = await api('POST', '/auth/login', { username, password });
+      const data = await api('POST', '/auth/login', { username: u, password: p });
       setTokens(data.accessToken, data.refreshToken);
       onLogin(data.user);
       // Première connexion / réinitialisation admin : imposer la réinitialisation du mot de passe.
       if (data.user.must_change_password) {
-        navigate('/change-password');
+        navigate('/change-password', { replace: true });
       } else {
-        navigate('/');
+        navigate('/', { replace: true });
       }
     } catch (err) {
       setError(err.message || 'Identifiants incorrects');
@@ -44,7 +50,13 @@ export default function Login({ onLogin }) {
             <span>Nom d'utilisateur</span>
             <div className="input-with-icon">
               <span className="input-icon">👤</span>
-              <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus />
+              <input
+                name="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                autoFocus
+              />
             </div>
           </label>
           <label className="field">
@@ -53,6 +65,7 @@ export default function Login({ onLogin }) {
               <div className="input-with-icon">
                 <span className="input-icon">🔒</span>
                 <input
+                  name="password"
                   type={showPwd ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -71,7 +84,7 @@ export default function Login({ onLogin }) {
               </button>
             </div>
           </label>
-          <button className="btn" style={{ width: '100%', justifyContent: 'center' }} disabled={loading || !username || !password}>
+          <button type="submit" className="btn" style={{ width: '100%', justifyContent: 'center' }} disabled={loading}>
             {loading ? 'Connexion…' : 'Se connecter'}
           </button>
           <div className="hint">Réservé aux utilisateurs internes de NTL. Les chauffeurs n'ont pas accès à l'application.</div>

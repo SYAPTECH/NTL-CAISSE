@@ -1,7 +1,7 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate } = require('../middleware/auth');
-const { scopeClause } = require('../services/scoping');
+const { scopeClause, scopeProfile } = require('../services/scoping');
 
 const router = express.Router();
 router.use(authenticate);
@@ -115,8 +115,9 @@ router.get('/units', (req, res) => {
   const db = getDb();
   const date = req.query.date || new Date().toISOString().slice(0, 10);
   // Isolement : un responsable d'unité / un caissier ne voit que sa propre unité.
-  const scope = scopeClause(req.user, 'u');
-  const scopeSql = scope.clause ? `WHERE ${scope.clause}` : '';
+  const prof = scopeProfile(req.user);
+  const scopeSql = prof.global ? '' : (prof.unitId != null ? 'WHERE u.id = ?' : 'WHERE 1=0');
+  const unitArgs = (!prof.global && prof.unitId != null) ? [prof.unitId] : [];
   const rows = db.prepare(
     `SELECT u.id, u.name,
       (SELECT COUNT(*) FROM drivers d WHERE d.unit_id=u.id AND d.status='actif') AS chauffeurs,
@@ -124,7 +125,7 @@ router.get('/units', (req, res) => {
       COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.payment_date=? AND p.unit_id=u.id AND p.status='valide'),0) AS valide,
       COALESCE((SELECT SUM(c.target_amount) FROM daily_collections c WHERE c.collection_date=? AND c.unit_id=u.id AND c.status!='inactif'),0) AS attendu
      FROM units u ${scopeSql} ORDER BY valide DESC`
-  ).all(...scope.args, date, date);
+  ).all(date, date, ...unitArgs);
   res.json(rows.map((r) => ({ ...r, taux: r.attendu > 0 ? Math.round((r.valide / r.attendu) * 100) : null })));
 });
 
@@ -144,7 +145,7 @@ router.get('/vehicles', (req, res) => {
      LEFT JOIN drivers d ON d.id = v.current_driver_id
      ${scopeSql}
      ORDER BY valide DESC LIMIT 100`
-  ).all(...scope.args, date, date);
+  ).all(date, date, ...scope.args);
   res.json(rows.map((r) => ({ ...r, taux: r.attendu > 0 ? Math.round((r.valide / r.attendu) * 100) : null })));
 });
 

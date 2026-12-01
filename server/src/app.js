@@ -72,10 +72,19 @@ function createApp() {
 
   // Frontend statique (build de production du client React)
   if (fs.existsSync(config.clientDist)) {
-    app.use(express.static(config.clientDist));
+    app.use(express.static(config.clientDist, {
+      setHeaders(res, filePath) {
+        if (!filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        }
+      },
+    }));
     app.get(/^(?!\/api).*/, (req, res, next) => {
       const indexFile = path.join(config.clientDist, 'index.html');
-      if (fs.existsSync(indexFile)) return res.sendFile(indexFile);
+      if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        return res.sendFile(indexFile);
+      }
       next();
     });
   }

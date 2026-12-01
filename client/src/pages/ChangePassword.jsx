@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, clearTokens } from '../api.js';
-import Watermark from '../components/Watermark.jsx';
+import { useAuth } from '../App.jsx';
 
 export default function ChangePassword() {
+  const { setUser } = useAuth() || {};
   const [cur, setCur] = useState('');
   const [pwd, setPwd] = useState('');
   const [conf, setConf] = useState('');
@@ -21,7 +22,8 @@ export default function ChangePassword() {
     try {
       await api('POST', '/auth/change-password', { currentPassword: cur, newPassword: pwd });
       clearTokens();
-      navigate('/login');
+      if (setUser) setUser(null);
+      navigate('/login', { replace: true });
     } catch (err) {
       setError(err.message || 'Échec de la réinitialisation.');
     } finally {
@@ -31,7 +33,6 @@ export default function ChangePassword() {
 
   return (
     <div className="login-page">
-      <Watermark />
       <div className="login-frame">
         <form className="login-card" onSubmit={submit}>
         <img className="logo-img" src="/ntl-logo.jpg" alt="NTL GESTION CAISSE — logo officiel NTL" />
