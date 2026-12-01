@@ -58,6 +58,7 @@ router.post('/refresh', (req, res) => {
     db.prepare('UPDATE refresh_tokens SET revoked=1 WHERE token_hash=?').run(hash);
     res.json(tokens);
   } catch (e) {
+    console.error('[auth/refresh] Erreur détaillée :', e.message);
     res.status(401).json({ error: 'Refresh token invalide' });
   }
 });

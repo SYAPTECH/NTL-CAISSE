@@ -9,7 +9,7 @@ function signTokens(user) {
     { expiresIn: config.jwtExpiresIn }
   );
   const refresh = jwt.sign(
-    { sub: user.id, type: 'refresh' },
+    { sub: user.id, type: 'refresh', jti: require('crypto').randomUUID() },
     config.jwtSecret,
     { expiresIn: config.refreshExpiresIn }
   );
