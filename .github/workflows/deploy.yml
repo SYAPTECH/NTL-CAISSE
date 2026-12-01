@@ -28,25 +28,35 @@ jobs:
         run: |
           set -e
           echo "Déclenchement du deploy Render pour ${{ github.sha }}..."
-          RESP=$(curl -s -X POST "https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}/deploys" \
+          # POST /deploys → Render renvoie 202 avec un corps vide (création async).
+          HTTP_CODE=$(curl -s -o /tmp/render_resp.json -w "%{http_code}" -X POST \
+            "https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}/deploys" \
             -H "Authorization: Bearer ${{ vars.RENDER_API_KEY }}" \
             -H "Accept: application/json" \
             -H "User-Agent: ntl-caisse-deploy")
-          echo "Réponse Render: $RESP"
-          DEPLOY_ID=$(echo "$RESP" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).id||'')}catch(e){console.log('')}})")
-          if [ -z "$DEPLOY_ID" ]; then
-            echo "::error::Déclenchement du deploy échoué : $RESP"
+          echo "HTTP Render (POST /deploys) : $HTTP_CODE | corps : $(cat /tmp/render_resp.json)"
+          if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "201" ] && [ "$HTTP_CODE" != "202" ]; then
+            echo "::error::Déclenchement du deploy échoué (HTTP $HTTP_CODE)"
             exit 1
           fi
-          echo "Deploy déclenché : $DEPLOY_ID"
+          echo "✅ Deploy Render déclenché (HTTP $HTTP_CODE)."
 
-          # Attendre la fin du deploy (max 10 min).
+          # Le POST renvoie un corps vide → on polle les deploys pour suivre le
+          # plus récent jusqu'à ce qu'il devienne « live ».
           for i in $(seq 1 60); do
-            STATUS=$(curl -s "https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}/deploys/$DEPLOY_ID" \
+            STATUS=$(curl -s "https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}/deploys" \
               -H "Authorization: Bearer ${{ vars.RENDER_API_KEY }}" \
               -H "Accept: application/json" \
-              -H "User-Agent: ntl-caisse-deploy" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).status)}catch(e){console.log('?')}})")
-            echo "[$i] statut deploy : $STATUS"
+              -H "User-Agent: ntl-caisse-deploy" | node -e "
+                let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{
+                  try{
+                    const arr=JSON.parse(d);
+                    const list=arr.map(x=>x.deploy||x);
+                    const latest=list[0];
+                    console.log(latest?latest.status:'?');
+                  }catch(e){console.log('?')}
+                });")
+            echo "[$i] statut deploy le plus récent : $STATUS"
             if [ "$STATUS" = "live" ] || [ "$STATUS" = "build_failed" ] || [ "$STATUS" = "deploy_failed" ]; then
               if [ "$STATUS" = "live" ]; then
                 echo "✅ Deploy réussi (live)."
