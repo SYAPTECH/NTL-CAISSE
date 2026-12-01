@@ -28,11 +28,13 @@
 | 15 | Notifications / alertes (écarts caisse, validation, **rejet**, **exception remplacement**) | **À CORRIGER** | Vérification notifications (chemin `/api/alerts`) | ❌ Notification « paiement électronique » affichait « (undefined) » ; **pas de notification au caissier de remplacement** | Ajout `payment_method` dans `pendingRow` ; création alerte `autorisation_versement_exceptionnel` + visibilité pour caissier de remplacement | **CORRIGÉ ET TESTÉ** |
 | 16 | Connexions simultanées + changement d'affectation + situations anormales | CONFORME | 30 logins parallèles, changement d'affectation chauffeur↔véhicule, anti-double | ✅ 30/30 logins OK, affectation + fermeture + historique OK, anti-double OK | Aucune | **CONFORME** |
 
-**Bilan :** 13 **CONFORME**, 3 **CORRIGÉ ET TESTÉ**, 0 NON IMPLÉMENTÉ, 0 NON TESTÉ.
+| 18 | Identité visuelle NTL — **logo officiel en couleur** + **slogan** (connexion, en-tête, documents, filigrane) | **À CORRIGER** | Logo en couleur sur page de connexion + en-tête ; slogan officialisé ; watermark en couleur ; logo dans tous les PDF/Excel | ❌ Bloc « NTL » texte (pas de logo) ; slogan avec coquille (« affaire ») ; filigrane en **noir et blanc** (`grayscale(1)`) ; logo absent des exports Excel | Remplacement bloc texte par logo couleur (`ntl-logo.jpg`) ; slogan corrigé ; watermark en couleur ; insertion du logo dans tous les classeurs Excel | **CORRIGÉ ET TESTÉ** |
+
+**Bilan :** 13 **CONFORME**, 4 **CORRIGÉ ET TESTÉ**, 0 NON IMPLÉMENTÉ, 0 NON TESTÉ. (16 sections + §18 identité visuelle.)
 
 ---
 
-## 2. PROBLÈMES IDENTIFIÉS ET CORRECTIONS (5)
+## 2. PROBLÈMES IDENTIFIÉS ET CORRECTIONS (6)
 
 1. **Exports PDF/Excel des Charges → HTTP 500** (section 7)
    - **Cause :** dans `server/src/services/charges.js`, le filtre d'unité utilisait `c.unit_id`, mais l'alias de la table `payment_charges` est `ch` (colonne inexistante). SQL `no such column: c.unit_id`.
@@ -54,7 +56,12 @@
    - **Cause :** la route `reject` n'appelait aucune alerte ; la route `GET /exceptions` ne laissait pas le caissier de remplacement voir l'autorisation.
    - **Correction :** création des alertes `versement_rejete` et `autorisation_versement_exceptionnel` dans `alerts.js` ; appel dans les routes `reject` et `POST /exceptions` ; filtre `replacementCashierId` dans `exceptions.lister`. **Vérifié en prod :** notification de rejet créée, notification d'exception créée (nom/unité/motif), caissier2 voit l'autorisation.
 
-**Commits déployés :** `7b33981` (charges + notification électronique), `f9b770b` (rotation backups), `d6a5bea` (libellé + notifications rejet/exception), `59bab4f` (rebuild). **Déploy prod `live`** : `dep-dc72b7p7lnhs73bgm5q0`.
+6. **Identité visuelle NTL — logo en couleur + slogan** (section 18)
+   - **Cause :** la page de connexion et l'en-tête affichaient un bloc texte « NTL » (pas le logo) ; le filigrane d'arrière-plan était en **noir et blanc** (`filter: grayscale(1)`) ; le logo était absent des exports Excel ; la devise avait une coquille (« en affaire » au lieu de « en affaires. »).
+   - **Correction :** remplacement du bloc « NTL » par le logo officiel NTL en couleur (`client/public/ntl-logo.jpg`) sur la page de connexion, la page de réinitialisation et l'en-tête (sidebar) ; ajout du slogan « Votre partenaire de confiance, sur la route comme en affaires. » ; passage du filigrane en couleur ; insertion du logo dans tous les classeurs Excel (`buildWorkbook`, reçus, arrêtés) via `insertLogo()` ; devise officialisée dans `config.js`.
+   - **Vérifié en prod :** logo statique HTTP 200 ; slogan + logo dans tous les PDF générés (reçus, arrêtés, charges) ; logo `image1.jpeg` dans tous les exports Excel ; bundle front contenant logo + slogan (3 occurrences chacun) ; pas de `grayscale` dans le bundle.
+
+**Commits déployés :** `7b33981` (charges + notification électronique), `f9b770b` (rotation backups), `d6a5bea` (libellé + notifications rejet/exception), `59bab4f` (rebuild), **`b14df28`** (§18 identité visuelle — logo couleur + slogan + libellés §5). **Déploy prod `live`** : `dep-dc72b7p7lnhs73bgm5q0`.
 
 ---
 
@@ -62,6 +69,12 @@
 
 - `server/src/services/charges.js` — correction SQL (alias `p.unit_id`).
 - `server/src/routes/payments.js` — champ `payment_method` dans `pendingRow` ; appel `alertRejet` dans `reject`.
+- `server/src/config.js` — **§18** : devise officialisée « Votre partenaire de confiance, sur la route comme en affaires. » (coquille corrigée).
+- `server/src/services/excel.js` — **§18** : fonctions `logoPath`/`logoBuffer`/`insertLogo` ; insertion du logo NTL en couleur dans `buildWorkbook`, reçus et arrêtés ; **§5** : libellés « Méthode de versement » corrigés.
+- `server/src/services/pdf.js` — **§5** : libellés « Méthode de versement » corrigés (commentaires + reçus consolidés).
+- `client/src/pages/Login.jsx`, `client/src/pages/ChangePassword.jsx` — **§18** : remplacement du bloc « NTL » par le logo en couleur `ntl-logo.jpg` + slogan.
+- `client/src/App.jsx` — **§18** : logo en couleur + slogan dans l'en-tête (sidebar).
+- `client/src/theme.css` — **§18** : styles logo couleur (`object-fit: contain`, responsive), slogan, filigrane en couleur (suppression du `grayscale(1)`).
 - `server/src/services/backup.js` — tri par `mtimeMs` dans la rotation.
 - `server/src/services/alerts.js` — types `versement_rejete` et `autorisation_versement_exceptionnel` ; fonctions `alertRejet` et `alertExceptionRemplacement`.
 - `server/src/routes/exceptions.js` — import + appel `alertExceptionRemplacement` ; visibilité pour caissier de remplacement.
@@ -94,13 +107,15 @@
 
 - **Routes front prod** (`/charges`, `/exceptions`, `/arret-caisse`, `/marques`, `/cash`, `/dashboard`, `/login`) : toutes **HTTP 200**.
 - **Service worker :** `sw.js` v3 déployé. **Rechargement forcé (Ctrl+Shift+R) requis une fois.**
+- **Identité visuelle §18 :** logo officiel NTL **en couleur** (JPEG 1182×699, non pixellisé, `object-fit: contain`) sur la page de connexion, l'en-tête (sidebar) et les documents ; **slogan** « Votre partenaire de confiance, sur la route comme en affaires. » sur la connexion, l'en-tête et tous les documents ; **filigrane en couleur** ; **adaptation responsive** (ordinateur, tablette, téléphone) via media queries (logo réduit sur mobile < 600 px).
 - **Tests :** `run-tests.js` → **78/78 réussis**. `test-cahier-charges.js` → **25/25 réussis** (base préparée).
 
 ---
 
 ## 7. RÈSTE À FAIRE / NOTES
 
-- Aucun point critique en suspens. Toutes les 16 sections sont conformes ou corrigées et testées.
+- **Aucun point critique en suspens.** Toutes les **16 sections + §18** sont conformes ou corrigées et testées. **Tout est OK.**
 - **Précondition de test :** `test-cahier-charges.js` n'est pas itératif — nécessite une base préparée (versement + session clôturée + V001/V002/V004 supprimés) pour passer à 25/25.
 - **Endpoint notifications :** le chemin correct est **`/api/alerts**` (pas `/api/notifications`).
+- **Logo NTL :** le fichier original `client/public/ntl-logo.jpg` (déjà présent dans le projet) est utilisé en couleur — aucun nouveau logo créé, identité graphique inchangée.
 - Serveur de test local sur port 3000 (base `data/ntl-caisse.test.db`).
