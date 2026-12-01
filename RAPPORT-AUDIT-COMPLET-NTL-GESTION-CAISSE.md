@@ -30,11 +30,14 @@
 
 | 18 | Identité visuelle NTL — **logo officiel en couleur** + **slogan** (connexion, en-tête, documents, filigrane) | **À CORRIGER** | Logo en couleur sur page de connexion + en-tête ; slogan officialisé ; watermark en couleur ; logo dans tous les PDF/Excel | ❌ Bloc « NTL » texte (pas de logo) ; slogan avec coquille (« affaire ») ; filigrane en **noir et blanc** (`grayscale(1)`) ; logo absent des exports Excel | Remplacement bloc texte par logo couleur (`ntl-logo.jpg`) ; slogan corrigé ; watermark en couleur ; insertion du logo dans tous les classeurs Excel | **CORRIGÉ ET TESTÉ** |
 
-**Bilan :** 13 **CONFORME**, 4 **CORRIGÉ ET TESTÉ**, 0 NON IMPLÉMENTÉ, 0 NON TESTÉ. (16 sections + §18 identité visuelle.)
+| 19 | **Page de connexion — fond d'image officielle** (camion + Suzuki Dzire, sans drapeau du Sénégal, formulaire lisible) | **À IMPLÉMENTER** | Vérification du fond, du voile, de la lisibilité | ❌ Fond dégradé navy (pas l'image fournie) | Image fournie optimisée (`login-background.jpg`, 162 KB, 1672×941) appliquée en fond ; voile rgba(0,0,0,35 %) ; **drapeau du Sénégal vérifié absent** par analyse ; formulaire z-index au-dessus du voile | **IMPLÉMENTÉ ET TESTÉ** |
+| 20 | **Filigrane logo NTL sur toutes les interfaces post-connexion** (transparence 5–8 %, arrière-plan, non devant le contenu, adapté aux écrans) | **À VÉRIFIER/AFFINER** | Vérification opacité, positionnement, responsive, absence sur la connexion | ❌ Filigrane présent **aussi sur la page de connexion** (exclu par la consigne) ; taille fixe sur mobile | Retrait du filigrane de la page de connexion ; filigrane confirmé sur Layout + ChangePassword ; opacité **6 %** (plage 5–8 %); z-index 0 (derrière le contenu) ; tailles adaptées (340/240/180 px) | **IMPLÉMENTÉ ET TESTÉ** |
+
+**Bilan :** 13 **CONFORME**, 6 **CORRIGÉ/IMPLÉMENTÉ ET TESTÉ**, 0 NON IMPLÉMENTÉ, 0 NON TESTÉ. (16 sections + §18 + §19–20 visuelles.)
 
 ---
 
-## 2. PROBLÈMES IDENTIFIÉS ET CORRECTIONS (6)
+## 2. PROBLÈMES IDENTIFIÉS ET CORRECTIONS (8)
 
 1. **Exports PDF/Excel des Charges → HTTP 500** (section 7)
    - **Cause :** dans `server/src/services/charges.js`, le filtre d'unité utilisait `c.unit_id`, mais l'alias de la table `payment_charges` est `ch` (colonne inexistante). SQL `no such column: c.unit_id`.
@@ -61,7 +64,15 @@
    - **Correction :** remplacement du bloc « NTL » par le logo officiel NTL en couleur (`client/public/ntl-logo.jpg`) sur la page de connexion, la page de réinitialisation et l'en-tête (sidebar) ; ajout du slogan « Votre partenaire de confiance, sur la route comme en affaires. » ; passage du filigrane en couleur ; insertion du logo dans tous les classeurs Excel (`buildWorkbook`, reçus, arrêtés) via `insertLogo()` ; devise officialisée dans `config.js`.
    - **Vérifié en prod :** logo statique HTTP 200 ; slogan + logo dans tous les PDF générés (reçus, arrêtés, charges) ; logo `image1.jpeg` dans tous les exports Excel ; bundle front contenant logo + slogan (3 occurrences chacun) ; pas de `grayscale` dans le bundle.
 
-**Commits déployés :** `7b33981` (charges + notification électronique), `f9b770b` (rotation backups), `d6a5bea` (libellé + notifications rejet/exception), `59bab4f` (rebuild), **`b14df28`** (§18 identité visuelle — logo couleur + slogan + libellés §5). **Déploy prod `live`** : `dep-dc72b7p7lnhs73bgm5q0`.
+7. **Page de connexion — fond d'image officielle fournie** (§19)
+   - **Cause :** le fond de la page de connexion était un dégradé navy, l'image fournie (camion + Suzuki Dzire sur autoroute urbaine) n'était pas utilisée.
+   - **Correction :** image fournie optimisée (redimensionnement + JPEG qualité 82 → 162 KB au lieu de 1.7 MB), copiée dans `client/public/login-background.jpg`, appliquée en fond `cover` fixe de `.login-page`. **Analyse de l'image confirmant l'absence de drapeau du Sénégal** (analyse couleur régionale : pas de bandes vert/jaune/rouge). Voile rgba(0,0,0,35 %) garantissant la lisibilité du formulaire. Formulaire positionné au-dessus du voile (z-index). Aucune modification du formulaire, logo, champs, bouton ou textes.
+
+8. **Filigrane logo NTL — exclusion de la page de connexion + adaptation** (§20)
+   - **Cause :** le filigrane était rendu **aussi sur la page de connexion**, mais la consigne exige qu'il n'apparaisse que **après authentification**. Taille fixe non adaptée aux petits écrans.
+   - **Correction :** retrait de `<Watermark />` de `Login.jsx` ; ajout du filigrane à la page de réinitialisation du mot de passe (`ChangePassword.jsx`, accessible après authentification) ; opacité confirmée à **6 %** (plage 5–8 %) ; positionnement derrière tout le contenu (z-index 0, `pointer-events: none`) ; tailles adaptées par médias queries (340 px PC / 240 px ≤ 767 px / 180 px ≤ 480 px).
+
+**Commits déployés :** `7b33981` (charges + notification électronique), `f9b770b` (rotation backups), `d6a5bea` (libellé + notifications rejet/exception), `59bab4f` (rebuild), **`b14df28`** (§18 identité visuelle — logo couleur + slogan + libellés §5), **`b934c48`** (§19–20 fond connexion + filigrane post-connexion). **Déploy prod `live`**.
 
 ---
 
@@ -108,13 +119,15 @@
 - **Routes front prod** (`/charges`, `/exceptions`, `/arret-caisse`, `/marques`, `/cash`, `/dashboard`, `/login`) : toutes **HTTP 200**.
 - **Service worker :** `sw.js` v3 déployé. **Rechargement forcé (Ctrl+Shift+R) requis une fois.**
 - **Identité visuelle §18 :** logo officiel NTL **en couleur** (JPEG 1182×699, non pixellisé, `object-fit: contain`) sur la page de connexion, l'en-tête (sidebar) et les documents ; **slogan** « Votre partenaire de confiance, sur la route comme en affaires. » sur la connexion, l'en-tête et tous les documents ; **filigrane en couleur** ; **adaptation responsive** (ordinateur, tablette, téléphone) via media queries (logo réduit sur mobile < 600 px).
+- **Fond de connexion §19 :** image fournie (camion + Suzuki Dzire sur autoroute urbaine) en fond `cover` fixe ; voile 35 % ; **pas de drapeau du Sénégal** (vérifié par analyse) ; formulaire parfaitement lisible ; **l'image n'est pas appliquée aux tableaux de bord**.
+- **Filigrane §20 :** logo NTL officiel en arrière-plan de **toutes les interfaces post-connexion** (Layout + ChangePassword), **6 %** d'opacité, **derrière** tout le contenu (z-index 0, `pointer-events: none`), adapté aux écrans (340/240/180 px), **absent de la page de connexion**.
 - **Tests :** `run-tests.js` → **78/78 réussis**. `test-cahier-charges.js` → **25/25 réussis** (base préparée).
 
 ---
 
 ## 7. RÈSTE À FAIRE / NOTES
 
-- **Aucun point critique en suspens.** Toutes les **16 sections + §18** sont conformes ou corrigées et testées. **Tout est OK.**
+- **Aucun point critique en suspens.** Toutes les **16 sections + §18 + §19–20 visuelles** sont conformes, implémentées ou corrigées et testées. **Tout est OK.**
 - **Précondition de test :** `test-cahier-charges.js` n'est pas itératif — nécessite une base préparée (versement + session clôturée + V001/V002/V004 supprimés) pour passer à 25/25.
 - **Endpoint notifications :** le chemin correct est **`/api/alerts**` (pas `/api/notifications`).
 - **Logo NTL :** le fichier original `client/public/ntl-logo.jpg` (déjà présent dans le projet) est utilisé en couleur — aucun nouveau logo créé, identité graphique inchangée.
