@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { Card, Modal, Field, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
-const emptyForm = { vehicleIdentifier: '', registration: '', brand: '', model: '', type: 'camion', unitId: '', dailyTargetAmount: '', observations: '', status: 'en_service', mode: 'auto', targetException: false };
+const emptyForm = { vehicleIdentifier: '', registration: '', brand: '', model: '', transmission: 'manuelle', type: 'camion', unitId: '', dailyTargetAmount: '', observations: '', status: 'en_service', mode: 'auto', targetException: false };
 
 const TYPES = [
   { code: 'camion', label: 'Camion' },
@@ -11,6 +11,13 @@ const TYPES = [
   { code: 'berline', label: 'Berline' },
   { code: 'camionnette', label: 'Camionnette' },
 ];
+
+// Affiche le type de transmission avec une mise en forme lisible.
+// Les véhicules anciens sans information fiable portent « Non renseigné ».
+function transmissionLabel(t) {
+  if (!t || t === 'Non renseigné' || t === 'non renseigné') return <span style={{ opacity: 0.6 }}>Non renseigné</span>;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
 
 export default function Vehicles() {
   const { user } = useAuth();
@@ -40,6 +47,7 @@ export default function Vehicles() {
         registration: form.registration,
         brand: form.brand,
         model: form.model,
+        transmission: form.transmission,
         type: form.type,
         unitId: form.unitId || null,
         dailyTargetAmount: Number(form.dailyTargetAmount) || 0,
@@ -101,6 +109,7 @@ export default function Vehicles() {
           columns={[
             { key: 'registration', label: 'Immatriculation' },
             { key: 'vehicle', label: 'Véhicule', render: (v) => `${v.brand} ${v.model} (${v.vehicle_identifier})` },
+            { key: 'transmission', label: 'Transmission', render: (v) => transmissionLabel(v.transmission) },
             { key: 'type', label: 'Type', render: (v) => TYPES.find((t) => t.code === v.type)?.label || v.type },
             { key: 'unit_name', label: 'Unité' },
             { key: 'driver', label: 'Chauffeur', render: (v) => (v.driver_matricule ? `${v.driver_matricule} ${v.driver_last_name} ${v.driver_first_name}` : '—') },
@@ -178,6 +187,12 @@ export default function Vehicles() {
               <input list="modeles-list" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="SPRESSO, VITZ, …" />
               <datalist id="modeles-list">{catalog.marques_modeles.map((s) => <option key={s.modele} value={s.modele} />)}</datalist>
             </Field>
+            <Field label="TYPE DE TRANSMISSION" required>
+              <select value={form.transmission} onChange={(e) => setForm({ ...form, transmission: e.target.value })}>
+                <option value="manuelle">Manuelle</option>
+                <option value="automatique">Automatique</option>
+              </select>
+            </Field>
           </div>
           <div className="row">
             <Field label="Type">
@@ -214,6 +229,10 @@ export default function Vehicles() {
 
       {detail && (
         <Modal title={`Véhicule ${detail.registration} — historique d'affectations`} onClose={() => setDetail(null)}>
+          <p style={{ margin: '0 0 12px' }}>
+            <b>{detail.brand} {detail.model}</b> — Identifiant <b>{detail.vehicle_identifier}</b> —
+            {' '}<b>TYPE DE TRANSMISSION :</b> {transmissionLabel(detail.transmission)}
+          </p>
           <Table rows={detail.assignments || []} columns={[
             { key: 'driver', label: 'Chauffeur', render: (a) => `${a.matricule} ${a.last_name} ${a.first_name}` },
             { key: 'period', label: 'Période', render: (a) => `${a.start_at} → ${a.end_at || 'en cours'}` },

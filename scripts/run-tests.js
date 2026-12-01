@@ -73,7 +73,7 @@ const today = new Date().toISOString().slice(0, 10);
   // ---------- 2. création véhicule
   console.log('\n[Module véhicules]');
   const newVeh = await api('POST', '/vehicles', { token: admin, body: {
-    vehicleIdentifier: `TV${stamp}`, registration: `T-${stamp}-X`, brand: 'IVECO', model: 'Test', type: 'camion', unitId: 1,
+    vehicleIdentifier: `TV${stamp}`, registration: `T-${stamp}-X`, brand: 'IVECO', model: 'Test', type: 'camion', transmission: 'manuelle', unitId: 1,
   }});
   ok("2. Création d'un véhicule", newVeh.status === 201, newVeh.data);
   const vehicleId = newVeh.data && newVeh.data.id;

@@ -17,6 +17,8 @@ const MARQUES_MODELES = [
   { marque: 'SUZUKI', modele: 'CELERIO' },
 ];
 const TYPES_AUTORISES = ['camion', 'pick-up', 'berline', 'camionnette'];
+// Type de transmission autorisé : Manuelle / Automatique.
+const TRANSMISSIONS_AUTORISEES = ['manuelle', 'automatique'];
 
 // Catalogue des marques/modèles pour la liste déroulante du frontend.
 router.get('/modeles', (req, res) => {
@@ -93,9 +95,14 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
-  const { vehicleIdentifier, registration, brand, model, type, unitId, dailyTargetAmount, observations } = req.body || {};
+  const { vehicleIdentifier, registration, brand, model, type, unitId, dailyTargetAmount, observations, transmission } = req.body || {};
   if (!registration || !brand || !model) {
     return res.status(400).json({ error: 'Immatriculation, marque et modèle obligatoires' });
+  }
+  // Type de transmission : obligatoire pour tout nouveau véhicule.
+  const transmissionVal = String(transmission || '').trim().toLowerCase();
+  if (!TRANSMISSIONS_AUTORISEES.includes(transmissionVal)) {
+    return res.status(400).json({ error: 'Type de transmission obligatoire. Valeurs autorisées : ' + TRANSMISSIONS_AUTORISEES.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(' / ') });
   }
   if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
@@ -139,9 +146,9 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
         ? Number(dailyTargetAmount)
         : (central ? central.amount : 0);
       const vehInfo = db.prepare(
-        `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations)
-         VALUES ('(auto)',?,?,?,?,?,?,?)`
-      ).run(registration, brandFinal, modelFinal, typeVal, unitIdFinal, target, observations || null);
+        `INSERT INTO vehicles (vehicle_identifier, registration, brand, model, type, unit_id, daily_target_amount, observations, transmission)
+         VALUES ('(auto)',?,?,?,?,?,?,?,?)`
+      ).run(registration, brandFinal, modelFinal, typeVal, unitIdFinal, target, observations || null, transmissionVal);
       const vehId = vehInfo.lastInsertRowid;
       // Toujours enregistrer l'identifiant dans le pool centralisé :
       // fourni explicitement (validation d'unicité) ou auto-généré.
@@ -172,7 +179,7 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
   const db = getDb();
   const v = db.prepare('SELECT * FROM vehicles WHERE id=?').get(req.params.id);
   if (!v) return res.status(404).json({ error: 'Véhicule introuvable' });
-  const { brand, model, type, unitId, status, dailyTargetAmount, observations, targetException } = req.body || {};
+  const { brand, model, type, unitId, status, dailyTargetAmount, observations, targetException, transmission } = req.body || {};
   // Gestion du montant : montant exceptionnel ou rétablissement du montant général.
   // - targetException=true  + dailyTargetAmount : marque une exception individuelle
   //   (protégée des synchronisations générales).
@@ -200,12 +207,20 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
   if (!TYPES_AUTORISES.includes(typeFinal)) {
     return res.status(400).json({ error: `Type de véhicule invalide. Valeurs autorisées : ${TYPES_AUTORISES.join(', ')}` });
   }
+  // Type de transmission : modifiable ultérieurement. Si absent, on conserve
+  // la valeur existante (les anciens véhicules restent « Non renseigné »).
+  const transmissionFinal = transmission !== undefined && transmission !== null
+    ? String(transmission).trim().toLowerCase()
+    : v.transmission;
+  if (!TRANSMISSIONS_AUTORISEES.includes(transmissionFinal)) {
+    return res.status(400).json({ error: 'Type de transmission invalide. Valeurs autorisées : ' + TRANSMISSIONS_AUTORISEES.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(' / ') });
+  }
   // L'unité ne peut être changée que par un profil global (responsable : unité forcée).
   const unitIdFinal = req.user.role_code === 'responsable_unite'
     ? req.user.unit_id
     : (unitId !== undefined ? unitId : v.unit_id);
   db.prepare(
-    `UPDATE vehicles SET brand=?, model=?, type=?, unit_id=?, status=?, daily_target_amount=?, observations=?, target_exception=?, updated_at=datetime('now')
+    `UPDATE vehicles SET brand=?, model=?, type=?, unit_id=?, status=?, daily_target_amount=?, observations=?, target_exception=?, transmission=?, updated_at=datetime('now')
      WHERE id=?`
   ).run(
     brand || v.brand, model || v.model, typeFinal,
@@ -214,6 +229,7 @@ router.put('/:id', requireRole('administrateur', 'direction', 'responsable_unite
     targetAmount,
     observations !== undefined ? observations : v.observations,
     exceptionFinal,
+    transmissionFinal,
     req.params.id
   );
   // Traçabilité de l'exception (historique clair).

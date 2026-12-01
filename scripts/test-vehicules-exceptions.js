@@ -32,21 +32,21 @@ async function login(u, p) {
 
   console.log('\n[1. Ajout automatique de véhicules]');
   // Ajout auto par resp1 (unité 1)
-  const v1 = await api('POST', '/api/vehicles', { token: resp1, body: { registration: 'AB-100-01', brand: 'SUZUKI', model: 'DZIRE', type: 'berline' } });
+  const v1 = await api('POST', '/api/vehicles', { token: resp1, body: { registration: 'AB-100-01', brand: 'SUZUKI', model: 'DZIRE', type: 'berline', transmission: 'manuelle' } });
   ok('Ajout auto véhicule 1 (resp1)', v1.status === 201, v1.data);
   ok('Numéro auto attribué (V00x)', v1.data && /^V\d{3}$/.test(v1.data.vehicle_identifier), v1.data && v1.data.vehicle_identifier);
 
   // Ajout auto simultané (doublon impossible même en parallèle)
   const [v2, v3] = await Promise.all([
-    api('POST', '/api/vehicles', { token: resp1, body: { registration: 'AB-100-02', brand: 'TOYOTA', model: 'VITZ', type: 'berline' } }),
-    api('POST', '/api/vehicles', { token: resp1, body: { registration: 'AB-100-03', brand: 'SUZUKI', model: 'CELERIO', type: 'berline' } }),
+    api('POST', '/api/vehicles', { token: resp1, body: { registration: 'AB-100-02', brand: 'TOYOTA', model: 'VITZ', type: 'berline', transmission: 'manuelle' } }),
+    api('POST', '/api/vehicles', { token: resp1, body: { registration: 'AB-100-03', brand: 'SUZUKI', model: 'CELERIO', type: 'berline', transmission: 'manuelle' } }),
   ]);
   ok('Ajout auto simultané (resp1) 2 véhicules', v2.status === 201 && v3.status === 201, [v2.data, v3.data]);
   ok('Identifiants distincts (anti-doublon simultané)', v2.data.vehicle_identifier !== v3.data.vehicle_identifier && v2.data.vehicle_identifier !== v1.data.vehicle_identifier,
     [v1.data.vehicle_identifier, v2.data.vehicle_identifier, v3.data.vehicle_identifier]);
 
   console.log('\n[2. Ajout manuel de véhicules]');
-  const vManuel = await api('POST', '/api/vehicles', { token: resp1, body: { vehicleIdentifier: 'V050', registration: 'AB-200-01', brand: 'SUZUKI', model: 'SPRESSO', type: 'pick-up' } });
+  const vManuel = await api('POST', '/api/vehicles', { token: resp1, body: { vehicleIdentifier: 'V050', registration: 'AB-200-01', brand: 'SUZUKI', model: 'SPRESSO', type: 'pick-up', transmission: 'manuelle' } });
   ok('Ajout manuel véhicule avec numéro saisi (V050)', vManuel.status === 201 && vManuel.data.vehicle_identifier === 'V050', vManuel.data);
 
   console.log('\n[3. Vérification doublon]');
@@ -56,7 +56,7 @@ async function login(u, p) {
   const checkOk = await api('GET', '/api/vehicles/check-identifier?identifier=V099', { token: resp1 });
   ok('Vérification identifiant libre → disponible', checkOk.status === 200 && checkOk.data.available === true, checkOk.data);
   // Refus de création en doublon
-  const vDoublon = await api('POST', '/api/vehicles', { token: resp1, body: { vehicleIdentifier: 'V050', registration: 'AB-200-02', brand: 'SUZUKI', model: 'SPRESSO', type: 'pick-up' } });
+  const vDoublon = await api('POST', '/api/vehicles', { token: resp1, body: { vehicleIdentifier: 'V050', registration: 'AB-200-02', brand: 'SUZUKI', model: 'SPRESSO', type: 'pick-up', transmission: 'manuelle' } });
   ok('Refus création doublon (409)', vDoublon.status === 409, vDoublon.data);
   ok('Message explicatif de doublon', vDoublon.data && /déjà attribué|Choisissez/.test(vDoublon.data.error || ''), vDoublon.data);
 
@@ -73,7 +73,7 @@ async function login(u, p) {
   ok('Montant auto-appliqué au chauffeur (30000)', chGet.data.daily_target_amount === 30000, chGet.data.daily_target_amount);
 
   // Création véhicule : montant auto-appliqué
-  const vAutoMontant = await api('POST', '/api/vehicles', { token: resp1, body: { registration: 'AB-300-01', brand: 'TOYOTA', model: 'VITZ', type: 'berline' } });
+  const vAutoMontant = await api('POST', '/api/vehicles', { token: resp1, body: { registration: 'AB-300-01', brand: 'TOYOTA', model: 'VITZ', type: 'berline', transmission: 'manuelle' } });
   const vAutoGet = await api('GET', `/api/vehicles/${vAutoMontant.data.id}`, { token: admin });
   ok('Montant auto-appliqué au véhicule (30000)', vAutoGet.data.daily_target_amount === 30000, vAutoGet.data.daily_target_amount);
 
@@ -116,14 +116,14 @@ async function login(u, p) {
 
   console.log('\n[8. Identifiant immuable + suppression + réattribution]');
   // Modification : l'identifiant ne doit pas être modifié.
-  await api('PUT', `/api/vehicles/${vManuel.data.id}`, { token: resp1, body: { brand: 'SUZUKI', model: 'SPRESSO', type: 'pick-up' } });
+  await api('PUT', `/api/vehicles/${vManuel.data.id}`, { token: resp1, body: { brand: 'SUZUKI', model: 'SPRESSO', type: 'pick-up', transmission: 'manuelle' } });
   const vModif = await api('GET', `/api/vehicles/${vManuel.data.id}`, { token: admin });
   ok('Identifiant inchangé après modification', vModif.data.vehicle_identifier === 'V050', vModif.data.vehicle_identifier);
 
   // Suppression + réattribution du numéro.
   const del = await api('DELETE', `/api/vehicles/${vManuel.data.id}`, { token: resp1 });
   ok('Véhicule supprimé (logique)', del.status === 200, del.data);
-  const vReattribue = await api('POST', '/api/vehicles', { token: resp1, body: { vehicleIdentifier: 'V050', registration: 'AB-400-01', brand: 'SUZUKI', model: 'SPRESSO', type: 'pick-up' } });
+  const vReattribue = await api('POST', '/api/vehicles', { token: resp1, body: { vehicleIdentifier: 'V050', registration: 'AB-400-01', brand: 'SUZUKI', model: 'SPRESSO', type: 'pick-up', transmission: 'manuelle' } });
   ok('Numéro réattribué après suppression (V050)', vReattribue.status === 201 && vReattribue.data.vehicle_identifier === 'V050', vReattribue.data);
 
   console.log('\n[9. Historique des changements de montant]');

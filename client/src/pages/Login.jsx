@@ -33,43 +33,51 @@ export default function Login({ onLogin }) {
 
   return (
     <div className="login-page">
-      <form className="login-card" onSubmit={submit}>
-        <img className="logo-img" src="/ntl-logo.jpg" alt="NTL GESTION CAISSE — logo officiel NTL" />
-        <div className="slogan">Votre partenaire de confiance, sur la route comme en affaires.</div>
-        <h1>NTL GESTION CAISSE</h1>
-        <div className="sub">NDAW TRANSPORTS LOGISTIQUE — connexion sécurisée</div>
-        {error && <div className="error-box">{error}</div>}
-        <label className="field">
-          <span>Nom d'utilisateur</span>
-          <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus />
-        </label>
-        <label className="field">
-          <span>Mot de passe</span>
-          <div className="pwd-wrap">
-            <input
-              type={showPwd ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              style={{ paddingRight: 42 }}
-            />
-            <button
-              type="button"
-              className="eye-btn"
-              onClick={() => setShowPwd((s) => !s)}
-              title={showPwd ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-              aria-label={showPwd ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-            >
-              👁️
-            </button>
-          </div>
-        </label>
-        <button className="btn" style={{ width: '100%', justifyContent: 'center' }} disabled={loading || !username || !password}>
-          {loading ? 'Connexion…' : 'Se connecter'}
-        </button>
-        <div className="hint">Réservé aux utilisateurs internes de NTL. Les chauffeurs n'ont pas accès à l'application.</div>
-        <div className="hint" style={{ opacity: 0.6 }}>SYAPTECH</div>
-      </form>
+      <div className="login-frame">
+        <form className="login-card" onSubmit={submit}>
+          <img className="logo-img" src="/ntl-logo.jpg" alt="NTL GESTION CAISSE — logo officiel NTL" />
+          <div className="slogan">Votre partenaire de confiance, sur la route comme en affaires.</div>
+          <h1>NTL GESTION CAISSE</h1>
+          <div className="sub">NDAW TRANSPORTS LOGISTIQUE — connexion sécurisée</div>
+          {error && <div className="error-box">{error}</div>}
+          <label className="field">
+            <span>Nom d'utilisateur</span>
+            <div className="input-with-icon">
+              <span className="input-icon">👤</span>
+              <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus />
+            </div>
+          </label>
+          <label className="field">
+            <span>Mot de passe</span>
+            <div className="pwd-wrap">
+              <div className="input-with-icon">
+                <span className="input-icon">🔒</span>
+                <input
+                  type={showPwd ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  style={{ paddingRight: 42 }}
+                />
+              </div>
+              <button
+                type="button"
+                className="eye-btn"
+                onClick={() => setShowPwd((s) => !s)}
+                title={showPwd ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                aria-label={showPwd ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+              >
+                👁️
+              </button>
+            </div>
+          </label>
+          <button className="btn" style={{ width: '100%', justifyContent: 'center' }} disabled={loading || !username || !password}>
+            {loading ? 'Connexion…' : 'Se connecter'}
+          </button>
+          <div className="hint">Réservé aux utilisateurs internes de NTL. Les chauffeurs n'ont pas accès à l'application.</div>
+          <div className="hint" style={{ opacity: 0.6 }}>SYAPTECH</div>
+        </form>
+      </div>
     </div>
   );
 }

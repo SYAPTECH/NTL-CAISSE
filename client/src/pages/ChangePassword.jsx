@@ -32,7 +32,8 @@ export default function ChangePassword() {
   return (
     <div className="login-page">
       <Watermark />
-      <form className="login-card" onSubmit={submit}>
+      <div className="login-frame">
+        <form className="login-card" onSubmit={submit}>
         <img className="logo-img" src="/ntl-logo.jpg" alt="NTL GESTION CAISSE — logo officiel NTL" />
         <div className="slogan">Votre partenaire de confiance, sur la route comme en affaires.</div>
         <h1>NTL GESTION CAISSE</h1>
@@ -63,7 +64,8 @@ export default function ChangePassword() {
           {loading ? 'Validation…' : 'Réinitialiser le mot de passe'}
         </button>
         <div className="hint" style={{ opacity: 0.6 }}>SYAPTECH</div>
-      </form>
+        </form>
+      </div>
     </div>
   );
 }
