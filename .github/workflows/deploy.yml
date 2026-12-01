@@ -1,0 +1,57 @@
+# ============================================================
+# NTL GESTION CAISSE — Déploiement automatique sur Render
+# ============================================================
+# Déclenche un deploy Render à chaque push sur `main`.
+#
+# Rôle : l'autoDeploy natif de Render repose sur un webhook GitHub que Render
+# installe sur le repo. Si ce webhook est absent/perdu (cas constaté : tous les
+# deploys avaient pour déclencheur « api » = manuel), les pushs ne déclenchent
+# rien. Ce workflow garantit un deploy automatique et indépendant du webhook.
+#
+# Variables/secrets à configurer dans le repo (Settings → Secrets) :
+#   RENDER_API_KEY   → clé d'API Render (token d'accès au compte Render)
+#   RENDER_SERVICE_ID → identifiant du service Render (srv-...)
+# ============================================================
+name: Déployer sur Render
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Déclencher le deploy Render
+        run: |
+          set -e
+          echo "Déclenchement du deploy Render pour ${{ github.sha }}..."
+          RESP=$(curl -s -X POST "https://api.render.com/v1/services/${{ secrets.RENDER_SERVICE_ID }}/deploys" \
+            -H "Authorization: Bearer ${{ secrets.RENDER_API_KEY }}" \
+            -H "Accept: application/json")
+          echo "Réponse Render: $RESP"
+          DEPLOY_ID=$(echo "$RESP" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).id||'')}catch(e){console.log('')}})")
+          if [ -z "$DEPLOY_ID" ]; then
+            echo "::error::Déclenchement du deploy échoué : $RESP"
+            exit 1
+          fi
+          echo "Deploy déclenché : $DEPLOY_ID"
+
+          # Attendre la fin du deploy (max 10 min).
+          for i in $(seq 1 60); do
+            STATUS=$(curl -s "https://api.render.com/v1/services/${{ secrets.RENDER_SERVICE_ID }}/deploys/$DEPLOY_ID" \
+              -H "Authorization: Bearer ${{ secrets.RENDER_API_KEY }}" \
+              -H "Accept: application/json" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).status)}catch(e){console.log('?')}})")
+            echo "[$i] statut deploy : $STATUS"
+            if [ "$STATUS" = "live" ] || [ "$STATUS" = "build_failed" ] || [ "$STATUS" = "deploy_failed" ]; then
+              if [ "$STATUS" = "live" ]; then
+                echo "✅ Deploy réussi (live)."
+              else
+                echo "::error::Deploy échoué : $STATUS"
+                exit 1
+              fi
+              break
+            fi
+            sleep 10
+          done
