@@ -30,7 +30,8 @@ jobs:
           echo "Déclenchement du deploy Render pour ${{ github.sha }}..."
           RESP=$(curl -s -X POST "https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}/deploys" \
             -H "Authorization: Bearer ${{ vars.RENDER_API_KEY }}" \
-            -H "Accept: application/json")
+            -H "Accept: application/json" \
+            -H "User-Agent: ntl-caisse-deploy")
           echo "Réponse Render: $RESP"
           DEPLOY_ID=$(echo "$RESP" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).id||'')}catch(e){console.log('')}})")
           if [ -z "$DEPLOY_ID" ]; then
@@ -43,7 +44,8 @@ jobs:
           for i in $(seq 1 60); do
             STATUS=$(curl -s "https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}/deploys/$DEPLOY_ID" \
               -H "Authorization: Bearer ${{ vars.RENDER_API_KEY }}" \
-              -H "Accept: application/json" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).status)}catch(e){console.log('?')}})")
+              -H "Accept: application/json" \
+              -H "User-Agent: ntl-caisse-deploy" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).status)}catch(e){console.log('?')}})")
             echo "[$i] statut deploy : $STATUS"
             if [ "$STATUS" = "live" ] || [ "$STATUS" = "build_failed" ] || [ "$STATUS" = "deploy_failed" ]; then
               if [ "$STATUS" = "live" ]; then
