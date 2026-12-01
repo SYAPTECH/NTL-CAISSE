@@ -23,7 +23,13 @@ function rotateBackups() {
   try {
     const files = fs.readdirSync(BACKUP_DIR).filter((f) => f.endsWith('.db'));
     if (files.length <= MAX_BACKUPS) return;
-    files.sort();
+    // Tri par date de modification (plus anciennes en premier) : un tri
+    // alphabétique laisserait éliminer les « ntl-caisse-* » au profit des
+    // « pre-restore-* » (car 'n' < 'p'), effaçant les sauvegardes régulières.
+    files.sort((a, b) =>
+      fs.statSync(path.join(BACKUP_DIR, a)).mtimeMs -
+      fs.statSync(path.join(BACKUP_DIR, b)).mtimeMs
+    );
     const toDelete = files.slice(0, files.length - MAX_BACKUPS);
     for (const f of toDelete) {
       try { fs.unlinkSync(path.join(BACKUP_DIR, f)); } catch (e) { /* ignore */ }
