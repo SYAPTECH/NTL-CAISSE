@@ -20,8 +20,58 @@ on:
     branches: [main]
   workflow_dispatch: {}
 
+# Ce garde-fou ne protège que les déploiements déclenchés par ce workflow.
+# Le déploiement natif sur commit de Render doit être désactivé AVANT le push.
+# Les déploiements manuels, deploy hooks et redémarrages restent hors de portée.
+permissions:
+  contents: read
+
+concurrency:
+  group: ntl-deploiement-protege
+  cancel-in-progress: false
+
 jobs:
+  sauvegarde_avant_deploiement:
+    if: github.repository == 'SYAPTECH/NTL-CAISSE' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Production
+    timeout-minutes: 10
+    concurrency:
+      group: ntl-sauvegarde-privee-unique
+      cancel-in-progress: false
+    steps:
+      - name: Préparer Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Télécharger uniquement les programmes vérifiés
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/ntl-programme/scripts"
+          for name in github-private-backup-sync.js restore-from-github.js; do
+            curl --fail --silent --show-error --max-time 30 \
+              -H "Authorization: Bearer $GH_READ_TOKEN" \
+              -H 'Accept: application/vnd.github.raw+json' \
+              "https://api.github.com/repos/SYAPTECH/NTL-CAISSE/contents/scripts/${name}?ref=${GITHUB_SHA}" \
+              -o "$RUNNER_TEMP/ntl-programme/scripts/$name"
+          done
+          cd "$RUNNER_TEMP/ntl-programme/scripts"
+          echo 'c0bcdf7312467c747c45a1a0be492b887eb1846326d47409d9823391f722c235  github-private-backup-sync.js' | sha256sum -c
+          echo '8b07565b2425f9384777c08a0e58d590c1bcdf4e8f28b2a7011a51da1fd728d6  restore-from-github.js' | sha256sum -c
+      - name: Préparer SQLite
+        run: npm install --prefix "$RUNNER_TEMP/ntl-private-deps" --no-audit --no-fund better-sqlite3@12.11.1 dotenv@18.0.10
+      - name: Sauvegarder et vérifier avant déploiement
+        env:
+          NODE_PATH: ${{ runner.temp }}/ntl-private-deps/node_modules
+          NTL_ADMIN_USER: ${{ vars.NTL_ADMIN_USER }}
+          NTL_ADMIN_PASS: ${{ secrets.NTL_ADMIN_PASS }}
+          PRIVATE_BACKUP_WRITE_TOKEN: ${{ secrets.PRIVATE_BACKUP_WRITE_TOKEN }}
+        run: node "$RUNNER_TEMP/ntl-programme/scripts/github-private-backup-sync.js"
+
   deploy:
+    needs: [sauvegarde_avant_deploiement]
     runs-on: ubuntu-latest
     steps:
       - name: Déclencher le deploy Render
