@@ -99,16 +99,18 @@ export function Table({ columns, rows, empty = 'Aucune donnée', rowKey }) {
 
 export function useAsync(fn, deps) {
   const [state, setState] = useState({ loading: true, data: null, error: null });
-  const load = React.useCallback(async () => {
-    setState((s) => ({ ...s, loading: true, error: null }));
+  const version = React.useRef(0);
+  const load = React.useCallback(async (silent = false) => {
+    const current = ++version.current;
+    if (!silent) setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await fn();
-      setState({ loading: false, data, error: null });
+      if (current === version.current) setState({ loading: false, data, error: null });
     } catch (e) {
-      setState({ loading: false, data: null, error: e });
+      if (current === version.current) setState(s => ({ loading: false, data: silent ? s.data : null, error: e }));
     }
   }, deps || []);
-  React.useEffect(() => { load(); }, [load]);
+  React.useEffect(() => { load(); return () => { version.current++; }; }, [load]);
   return { ...state, reload: load, setState };
 }
 

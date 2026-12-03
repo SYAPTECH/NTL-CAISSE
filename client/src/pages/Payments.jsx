@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api, apiDownload, fmtMoney, fmtDateTime, fmtMethod } from '../api.js';
-import { enqueueOfflinePayment, syncOfflineQueue, getQueueCount, getLegacyQueueCount, startAutoSync } from '../offline.js';
+import { enqueueOfflinePayment, getQueueCount, getLegacyQueueCount } from '../offline.js';
+import { useRefresh } from '../useRefresh.js';
 import { Card, Modal, Field, Table, Badge, useAsync, Autocomplete, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
@@ -38,18 +39,21 @@ export default function Payments() {
       .then(([d, v, u]) => { setDrivers(d); setVehicles(v); setUnits(u); }).catch(() => {});
   }, []);
 
-  const load = async () => {
-    setLoading(true);
+  const loadVersion = React.useRef(0);
+  const load = async (silent = false) => {
+    const version = ++loadVersion.current;
+    if (!silent) setLoading(true);
     try {
       const [s, list] = await Promise.all([
         user.permissions?.['dashboard.statistics'] === false ? Promise.resolve(null) : api('GET', `/payments/stats?date=${filters.date}`),
         api('GET', `/payments?date=${filters.date}&status=${filters.status}&unitId=${filters.unitId}`),
       ]);
-      setStats(s); setRows(list);
-    } catch (e) { setMsg(e.message); }
-    setLoading(false);
+      if (version === loadVersion.current) { setStats(s); setRows(list); }
+    } catch (e) { if (version === loadVersion.current) setMsg('Actualisation impossible : ' + e.message); }
+    if (version === loadVersion.current) setLoading(false);
   };
-  React.useEffect(() => { load(); }, [filters.date, filters.status, filters.unitId]);
+  React.useEffect(() => { load(); return () => { loadVersion.current++; }; }, [filters.date, filters.status, filters.unitId]);
+  useRefresh(() => load(true));
 
   const save = async () => {
     if (saveLock.current) return;
@@ -86,7 +90,7 @@ export default function Payments() {
           amount: body.amount,
           payment_method: body.paymentMethod,
         });
-        setMsg("Versement saisi hors ligne (ref " + ref + ") — synchronisation au retour d'Internet");
+        setMsg("Versement saisi hors ligne (ref " + ref + ") — en attente de confirmation du serveur");
         setForm(null);
       } else {
         if (!submissionRef.current) {
@@ -111,16 +115,6 @@ export default function Payments() {
     setForm(null);
   };
 
-  // Les erreurs de synchronisation restent visibles et la file est conservée.
-  const reportSync = (r) => {
-    if (r.error) setMsg('Synchronisation impossible : ' + r.error + ' — opérations conservées sur cet appareil.');
-    else if (r.results?.some(x => !x.ok)) setMsg('Certaines opérations restent en attente : ' + r.results.filter(x => !x.ok).map(x => x.error).join(' ; '));
-    else if (r.synced > 0) { setMsg('Synchronisation confirmée par le serveur : ' + r.synced + ' opération(s).'); load(); }
-  };
-  React.useEffect(() => {
-    if (!isCashier) return;
-    return startAutoSync(user.id, reportSync);
-  }, [user.id, isCashier]);
   let pendingCount = 0, legacyCount = 0, queueError = '';
   try { pendingCount = getQueueCount(user.id); legacyCount = getLegacyQueueCount(); }
   catch (e) { queueError = e.message; }
@@ -194,11 +188,6 @@ export default function Payments() {
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
       <Card title="Versements des recettes" actions={
         <div className="flex">
-          {pendingCount > 0 && (
-            <button className="btn secondary sm" onClick={() => syncOfflineQueue(user.id).then(reportSync).catch((e) => reportSync({error:e.message}))}>
-              ↻ Synchroniser hors ligne ({pendingCount})
-            </button>
-          )}
           {!isReadOnly && user.permissions?.['payments.create'] !== false && <button className="btn" onClick={() => setForm({ ...emptyForm })}>+ Enregistrer</button>}
           <button className="btn secondary" onClick={() => apiDownload(`/payments/export/xlsx?date=${filters.date}&status=${filters.status}&unitId=${filters.unitId}`, `versements-${filters.date}.xlsx`)}>📊 Export Excel</button>
         </div>

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate, Link } from 'react-router-dom';
 import { api, getToken, clearTokens } from './api.js';
 import Watermark from './components/Watermark.jsx';
+import { startAutoSync, syncOfflineQueue, getQueueCount, getLegacyQueueCount } from './offline.js';
 import Login from './pages/Login.jsx';
 import ChangePassword from './pages/ChangePassword.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -90,6 +91,44 @@ function roleLabel(code) { return ROLE_LABELS[code] || code.replace('_', ' '); }
 
 function Layout({ user, onLogout, children }) {
   const [open, setOpen] = useState(false);
+  const [online, setOnline] = useState(navigator.onLine !== false);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    window.addEventListener('online', update); window.addEventListener('offline', update);
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+  }, []);
+  const [queueState, setQueueState] = useState({ pending: 0, legacy: 0, error: '' });
+  useEffect(() => {
+    if (user.role_code !== 'caissier') return;
+    let active = true;
+    const update = (result = {}) => {
+      if (!active || result.busy) return;
+      try {
+        const rejected = (result.results || []).filter(x => x.ok !== true);
+        const error = result.error || (rejected.length ? rejected.map(x => `${x.client_ref || 'Référence inconnue'} : ${x.error || 'non confirmé'}`).join(' ; ') : '');
+        setQueueState({ pending: getQueueCount(user.id), legacy: getLegacyQueueCount(), error });
+      } catch (e) { setQueueState({ pending: 0, legacy: 0, error: e.message }); }
+    };
+    const onStorage = () => {
+      if (!active) return;
+      try { setQueueState(s => ({ ...s, pending: getQueueCount(user.id), legacy: getLegacyQueueCount() })); }
+      catch (e) { setQueueState(s => ({ ...s, error: e.message })); }
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('ntl-queue-updated', onStorage);
+    window.addEventListener('ntl-queue-changed', onStorage);
+    const stop = startAutoSync(user.id, update);
+    update();
+    return () => { active = false; stop(); window.removeEventListener('storage', onStorage); window.removeEventListener('ntl-queue-updated', onStorage); window.removeEventListener('ntl-queue-changed', onStorage); };
+  }, [user.id, user.role_code]);
+  const retryQueue = async () => {
+    try {
+      const result = await syncOfflineQueue(user.id);
+      if (result.busy) return;
+      const bad = (result.results || []).filter(x => x.ok !== true);
+      setQueueState({ pending: getQueueCount(user.id), legacy: getLegacyQueueCount(), error: bad.map(x => `${x.client_ref || 'Référence inconnue'} : ${x.error || 'non confirmé'}`).join(' ; ') });
+    } catch (e) { setQueueState(s => ({ ...s, error: e.message })); }
+  };
   const location = useLocation();
   const [theme, setTheme] = useState(() => localStorage.getItem('ntl_theme') || 'light');
   useEffect(() => {
@@ -160,7 +199,16 @@ function Layout({ user, onLogout, children }) {
         </div>
         {isPdg && (
           <div className="pdg-banner">
-            🔒 Vue PDG — supervision en temps réel. Aucune modification n'est autorisée sur ce profil.
+            🔒 Vue PDG — supervision actualisée régulièrement. Aucune modification n'est autorisée sur ce profil.
+          </div>
+        )}
+        {!online && <div className="alert warn" role="status">Connexion indisponible : les données affichées peuvent ne pas être à jour.</div>}
+        {user.role_code === 'caissier' && (queueState.pending > 0 || queueState.legacy > 0 || queueState.error) && (
+          <div className="alert warn" role="status">
+            {queueState.pending > 0 && <span>{queueState.pending} versement(s) sur cet appareil en attente de confirmation serveur. </span>}
+            {queueState.legacy > 0 && <span>Ancienne file sans propriétaire ({queueState.legacy}) conservée : contactez un administrateur. </span>}
+            {queueState.error && <span>Synchronisation : {queueState.error}. Les opérations non confirmées restent sur cet appareil. </span>}
+            {queueState.pending > 0 && <button className="btn secondary sm" onClick={retryQueue}>↻ Réessayer</button>}
           </div>
         )}
         <div className="content">{children}</div>

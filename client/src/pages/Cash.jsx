@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { api, fmtMoney, fmtDateTime, fmtMethod } from '../api.js';
 import { Card, Table, Badge, useAsync, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
+import { useRefresh } from '../useRefresh.js';
 
 export default function Cash() {
   const { user } = useAuth();
@@ -23,19 +24,28 @@ export default function Cash() {
     }).catch((e) => setMsg(e.message));
   }, []);
 
+  useRefresh(async () => {
+    try { const rows = await api('GET', '/cash/registers'); setRegisters(rows); }
+    catch (e) { setMsg('Actualisation impossible : ' + e.message); }
+    setRefreshVersion(v => v + 1);
+  });
+
   // session pour la caisse active + la date choisie
   React.useEffect(() => {
     if (!activeRegister) { setSession(null); return; }
+    let active = true;
     api('GET', `/cash/sessions?date=${date}`).then((rows) => {
+      if (!active) return;
       setSessions(rows);
       const mine = rows.find((s) => s.cash_register_id === Number(activeRegister) && s.status === 'ouverte')
         || rows.find((s) => s.cash_register_id === Number(activeRegister));
       if (mine) {
-        api('GET', `/cash/sessions/${mine.id}`).then((d) => setSession(d)).catch(() => setSession(null));
+        api('GET', `/cash/sessions/${mine.id}`).then((d) => { if (active) setSession(d); }).catch((e) => { if (active) setMsg('Actualisation impossible : ' + e.message); });
       } else {
         setSession(null);
       }
-    }).catch((e) => setMsg(e.message));
+    }).catch((e) => { if (active) setMsg('Actualisation impossible : ' + e.message); });
+    return () => { active = false; };
   }, [activeRegister, date, refreshVersion]);
 
   React.useEffect(() => {

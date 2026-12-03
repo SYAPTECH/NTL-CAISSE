@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { api, fmtMoney } from '../api.js';
 import { Card, useAsync, Badge, SelectSearch } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
+import { useRefresh } from '../useRefresh.js';
 import BarChart, { HBar } from '../components/Chart.jsx';
 
 const COLORS = ['#0f2e4c', '#2f6fb0', '#3a9d6e', '#c98a2b', '#9b59b6', '#16a085', '#e67e22', '#34495e'];
@@ -16,6 +17,8 @@ export default function Dashboard() {
   const units = useAsync(() => api('GET', '/dashboard/units'), []);
   const vehicles = useAsync(() => api('GET', '/dashboard/vehicles'), []);
   const evolution = useAsync(() => api('GET', `/dashboard/evolution?days=${range}`), [range]);
+
+  useRefresh(() => Promise.all([dash.reload(true), cashiers.reload(true), units.reload(true), vehicles.reload(true), evolution.reload(true)]));
 
   const f = dash.data?.financiers;
   const o = dash.data?.operatoires;
@@ -41,6 +44,7 @@ export default function Dashboard() {
 
   return (
     <div>
+      {(dash.error || cashiers.error || units.error || vehicles.error || evolution.error) && <div className="alert warn">Actualisation impossible : les données affichées peuvent ne pas être à jour.</div>}
       <Card title={`Tableau de bord — ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`}
         actions={
           <div className="flex">
@@ -55,7 +59,7 @@ export default function Dashboard() {
               ]} />
           </div>
         }>
-        {isPdg && <div className="pdg-banner" style={{ marginBottom: 12 }}>🔒 Supervision en temps réel — vue lecture seule.</div>}
+        {isPdg && <div className="pdg-banner" style={{ marginBottom: 12 }}>🔒 Supervision actualisée régulièrement — vue lecture seule.</div>}
         <div className="grid cols-4">
           {kpis.map((k) => (
             <div key={k.label} className={'kpi ' + (k.green ? 'green' : k.amber ? 'amber' : '')}>
