@@ -11,7 +11,7 @@ router.use(authenticate);
 router.use(require('../middleware/auth').blockReadOnly);
 router.use(require('../services/userPermissions').routePermissions('assignments'));
 
-// Historique des affectations (toutes les périodes, jamais supprimé).
+// Historique des affectations (sauf suppression administrateur auditée).
 router.get('/', (req, res) => {
   const db = getDb();
   const { vehicleId, driverId, q } = req.query;
@@ -170,6 +170,62 @@ router.post('/:id/close', requireRole('administrateur', 'direction', 'responsabl
     throw e;
   }
   res.json({ ok: true });
+});
+
+// Suppression irréversible, protégée et auditée. Jamais de cascade métier.
+router.delete('/:id', requireRole('administrateur'), (req, res) => {
+  const id = Number(req.params.id);
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({error:'Identifiant invalide'});
+  if (reason.length < 3 || reason.length > 1000) return res.status(400).json({error:'Motif obligatoire (3 à 1000 caractères)'});
+  if (req.body?.confirm !== 'SUPPRIMER') return res.status(400).json({error:'Confirmation explicite obligatoire'});
+  const db = getDb();
+  const stop = msg => { throw Object.assign(new Error(msg), {code:'DELETE_BLOCKED'}); };
+  const run = db.transaction(() => {
+    const a = db.prepare(`SELECT va.*, v.registration, v.vehicle_identifier, v.current_driver_id,
+      d.matricule, d.last_name, d.first_name, d.vehicle_id AS driver_vehicle_id
+      FROM vehicle_assignments va JOIN vehicles v ON v.id=va.vehicle_id
+      JOIN drivers d ON d.id=va.driver_id WHERE va.id=?`).get(id);
+    if (!a) throw Object.assign(new Error('Affectation introuvable'), {code:'NOT_FOUND'});
+    const expected = req.body?.expected;
+    if (!expected || expected.vehicleId !== a.vehicle_id || expected.driverId !== a.driver_id || expected.startAt !== a.start_at || expected.endAt !== a.end_at) stop('Affectation modifiée depuis son affichage : actualisez la liste avant de réessayer.');
+    // generateDailyCollections peut recalculer n'importe quelle date et retomber
+    // sur la fiche courante. Blocage volontairement prudent sans borne de date.
+    const payments = db.prepare('SELECT 1 FROM payments WHERE driver_id=? OR vehicle_id=? LIMIT 1').get(a.driver_id,a.vehicle_id);
+    const collections = db.prepare('SELECT 1 FROM daily_collections WHERE driver_id=? OR vehicle_id=? LIMIT 1').get(a.driver_id,a.vehicle_id);
+    if (payments || collections) stop('Suppression bloquée : des versements ou échéances existent pour ce chauffeur ou ce véhicule. Leur historique pourrait être modifié.');
+    // Toute nouvelle clé étrangère vers cette table bloque par défaut, quel que
+    // soit son mode ON DELETE : aucune cascade ou SET NULL n'est autorisée.
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
+    for (const {name} of tables) {
+      const quoted = '"' + name.replace(/"/g, '""') + '"';
+      for (const fk of db.prepare(`PRAGMA foreign_key_list(${quoted})`).all()) {
+        if (fk.table !== 'vehicle_assignments') continue;
+        if (fk.to && fk.to !== 'id') stop('Suppression bloquée : référence liée non vérifiable.');
+        const column = '"' + fk.from.replace(/"/g, '""') + '"';
+        if (db.prepare(`SELECT 1 FROM ${quoted} WHERE ${column}=? LIMIT 1`).get(id)) stop('Suppression bloquée : des données liées à cette affectation existent.');
+      }
+    }
+    if (!a.end_at) {
+      if (a.current_driver_id !== a.driver_id || a.driver_vehicle_id !== a.vehicle_id) stop('Suppression bloquée : les fiches actuelles ne correspondent pas à cette affectation.');
+      db.prepare("UPDATE vehicles SET current_driver_id=NULL, updated_at=datetime('now') WHERE id=? AND current_driver_id=?").run(a.vehicle_id,a.driver_id);
+      db.prepare("UPDATE drivers SET vehicle_id=NULL, updated_at=datetime('now') WHERE id=? AND vehicle_id=?").run(a.driver_id,a.vehicle_id);
+    }
+    // Audit et suppression dans la même transaction : les deux ou aucun.
+    audit(req.user, 'suppression_definitive_affectation', 'vehicle_assignment', a.id,
+      { reason, assignment: { id:a.id, vehicle_id:a.vehicle_id, registration:a.registration,
+        vehicle_identifier:a.vehicle_identifier, driver_id:a.driver_id, matricule:a.matricule,
+        last_name:a.last_name, first_name:a.first_name, start_at:a.start_at, end_at:a.end_at,
+        done_by:a.done_by, note:a.note, created_at:a.created_at } });
+    db.prepare('DELETE FROM vehicle_assignments WHERE id=?').run(id);
+  });
+  try { run.immediate(); return res.json({ok:true}); }
+  catch (e) {
+    if (e.code === 'NOT_FOUND') return res.status(404).json({error:e.message});
+    if (e.code === 'DELETE_BLOCKED') return res.status(409).json({error:e.message});
+    console.error('[assignments/delete]', e.message);
+    return res.status(500).json({error:'Suppression impossible ; aucune modification enregistrée.'});
+  }
 });
 
 module.exports = router;
