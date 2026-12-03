@@ -13,6 +13,13 @@ const router = express.Router();
 router.use(authenticate);
 router.use(require('../middleware/auth').blockReadOnly);
 router.use(require('../services/userPermissions').routePermissions('payments'));
+// Les filtres historiques de ce module sont propres aux fonctions reconnues.
+// Pour une nouvelle fonction, refuser plutôt que d'accorder la vue globale.
+router.use((req,res,next)=>{
+  const {scopeProfile,RESTRICTED_ROLES}=require('../services/scoping');
+  if(!scopeProfile(req.user).global && !RESTRICTED_ROLES.includes(req.user.role_code)) return res.status(403).json({error:'Périmètre des versements non défini pour cette fonction'});
+  next();
+});
 
 // Stockage sécurisé des justificatifs (captures de paiement électronique).
 const storage = multer.diskStorage({
@@ -178,7 +185,8 @@ router.get('/:id', (req, res) => {
      FROM payment_validations v LEFT JOIN users u ON u.id=v.validated_by
      WHERE v.payment_id=? ORDER BY v.id`
   ).all(p.id);
-  res.json({ ...p, validations });
+  const cashMovements = db.prepare(`SELECT type,amount,payment_method,note,created_at FROM cash_movements WHERE payment_id=? ORDER BY id`).all(p.id);
+  res.json({ ...p, validations, cashMovements });
 });
 
 
@@ -197,37 +205,38 @@ function createPayment(req, res) {
   if (!['especes', 'wave', 'orange_money', 'autre_mobile'].includes(paymentMethodNorm)) {
     return res.status(400).json({ error: 'Mode de paiement invalide' });
   }
+  // Accusé de réception rejouable pour la nouvelle interface uniquement.
+  // Une référence identique n'est jamais une autorisation de modifier l'opération.
+  if (typeof clientRef === 'string' && clientRef.startsWith('ONL-')) {
+    if (!/^ONL-[a-f0-9]{32}$/.test(clientRef)) return res.status(400).json({ error: 'Référence de soumission invalide' });
+    const prior = db.prepare('SELECT * FROM payments WHERE client_ref=?').get(clientRef);
+    if (prior) {
+      const same = !req.file && prior.cashier_id === req.user.id && prior.driver_id === Number(driverId) &&
+        (prior.vehicle_id || null) === (vehicleId ? Number(vehicleId) : null) && prior.amount === amt &&
+        prior.payment_method === paymentMethodNorm && prior.payment_date === paymentDate &&
+        (prior.transaction_ref || null) === (transactionRef || null) && (prior.note || null) === (note || null);
+      if (!same) return res.status(409).json({ error: 'Référence déjà utilisée ou données différentes ; vérifier l’historique' });
+      return res.status(200).json({ id: prior.id, receiptNumber: prior.receipt_number, alreadyRecorded: true });
+    }
+    if (!paymentDate || req.file) return res.status(400).json({ error: 'Date explicite requise ; justificatif non pris en charge avec cette référence' });
+  }
   if (req.user.role_code === 'caissier' && req.user.unit_id == null) return res.status(403).json({ error: 'Aucune unité attribuée à ce caissier' });
   const driver = db.prepare(`SELECT * FROM drivers WHERE id=?`).get(driverId);
   if (!driver) return res.status(400).json({ error: 'Chauffeur introuvable' });
-  // Isolement : un caissier ne peut enregistrer un versement que pour un
-  // chauffeur de sa propre caisse (sa unité de rattachement).
-  // Isolement : un caissier ne peut enregistrer un versement que pour un
-  // chauffeur de sa propre caisse — SAUF s'il existe une autorisation
-  // exceptionnelle active (versement auprès d'un caissier d'une autre unité).
-  let exceptionAuth = null;
-  if (req.user.role_code === 'caissier' && req.user.unit_id != null && driver.unit_id !== req.user.unit_id) {
-    exceptionAuth = db.prepare(
-      `SELECT * FROM payment_exception_authorizations
-       WHERE driver_id=? AND status='active' AND replacement_cashier_id=?`
-    ).get(driverId, req.user.id);
-    if (!exceptionAuth) {
-      return res.status(403).json({ error: 'Accès refusé — ce chauffeur n\'appartient pas à votre caisse (autorisation exceptionnelle requise)' });
-    }
-  }
   const vehicle = vehicleId ? db.prepare('SELECT * FROM vehicles WHERE id=?').get(vehicleId) : null;
   if (vehicleId && !vehicle) return res.status(400).json({ error: 'Véhicule introuvable' });
-  // Isolement : un caissier ne peut associer un véhicule hors de sa caisse.
-  // Isolement : un caissier ne peut associer un véhicule hors de sa caisse
-  // — SAUF avec une autorisation exceptionnelle active.
-  if (req.user.role_code === 'caissier' && req.user.unit_id != null && vehicle && vehicle.unit_id !== req.user.unit_id) {
-    const vehAuth = db.prepare(
-      `SELECT * FROM payment_exception_authorizations
-       WHERE vehicle_id=? AND status='active' AND replacement_cashier_id=?`
-    ).get(vehicleId, req.user.id);
-    if (!vehAuth && !exceptionAuth) {
-      return res.status(403).json({ error: 'Accès refusé — ce véhicule n\'appartient pas à votre caisse' });
-    }
+  // Une exception appartient toujours au chauffeur ET au caissier ; si elle
+  // précise un véhicule celui-ci doit correspondre. Sans véhicule explicite,
+  // seul le véhicule actuellement affecté au chauffeur peut être hors unité.
+  let exceptionAuth = null;
+  if (req.user.role_code === 'caissier' && (driver.unit_id !== req.user.unit_id || (vehicle && vehicle.unit_id !== req.user.unit_id))) {
+    const candidates = db.prepare(`SELECT * FROM payment_exception_authorizations
+      WHERE driver_id=? AND status='active' AND replacement_cashier_id=? AND origin_unit_id=? ORDER BY id`).all(driverId,req.user.id,driver.unit_id);
+    exceptionAuth=candidates.find(a=>{
+      if(a.vehicle_id!=null) return !!vehicle && a.vehicle_id===vehicle.id;
+      return !vehicle || vehicle.unit_id===req.user.unit_id || driver.vehicle_id===vehicle.id;
+    }) || null;
+    if(!exceptionAuth)return res.status(403).json({error:'Autorisation exceptionnelle correspondante requise pour ce chauffeur et ce véhicule'});
   }
 
   const pDate = paymentDate || new Date().toISOString().slice(0, 10);
@@ -236,13 +245,9 @@ function createPayment(req, res) {
   const tx = db.transaction(() => {
     // Recontrôler les autorisations dans la transaction d'écriture : une
     // exception consommée en parallèle ne peut servir à un second paiement.
-    if (req.user.role_code === 'caissier' && driver.unit_id !== req.user.unit_id) {
-      const active = db.prepare(`SELECT id FROM payment_exception_authorizations WHERE driver_id=? AND status='active' AND replacement_cashier_id=?`).get(driverId, req.user.id);
-      if (!active || !exceptionAuth || active.id !== exceptionAuth.id) throw Object.assign(new Error('Autorisation exceptionnelle déjà utilisée ou retirée'), { code: 'AUTH_EXPIRED' });
-    }
-    if (req.user.role_code === 'caissier' && vehicle && vehicle.unit_id !== req.user.unit_id && !exceptionAuth) {
-      const active = db.prepare(`SELECT id FROM payment_exception_authorizations WHERE vehicle_id=? AND status='active' AND replacement_cashier_id=?`).get(vehicleId, req.user.id);
-      if (!active) throw Object.assign(new Error('Autorisation exceptionnelle du véhicule retirée'), { code: 'AUTH_EXPIRED' });
+    if (exceptionAuth) {
+      const active = db.prepare(`SELECT id FROM payment_exception_authorizations WHERE id=? AND driver_id=? AND status='active' AND replacement_cashier_id=?`).get(exceptionAuth.id, driverId, req.user.id);
+      if (!active) throw Object.assign(new Error('Autorisation exceptionnelle déjà utilisée ou retirée'), { code: 'AUTH_EXPIRED' });
     }
     // Protection contre les doubles soumissions : client_ref unique.
     if (clientRef) {
@@ -269,16 +274,13 @@ function createPayment(req, res) {
       if (!require('../services/userPermissions').allowed(req.user, 'cash.open', db)) {
         throw Object.assign(new Error('Ouverture de caisse non autorisée pour ce compte'), { code: 'CASH_OPEN_FORBIDDEN' });
       }
-      // Une session du jour existe déjà mais est clôturée : on la rouvre pour
-      // accepter le versement (historique de clôture conservé en base).
+      // Une clôture ne peut pas être annulée silencieusement par un versement.
+      // La réouverture explicite avec motif reste disponible dans le module caisse.
       const existing = db.prepare(
         `SELECT * FROM cash_sessions WHERE cash_register_id=? AND session_date=?`
       ).get(registerId, pDate);
       if (existing) {
-        db.prepare(`UPDATE cash_sessions SET status='ouverte', closed_at=NULL, closed_by=NULL WHERE id=?`)
-          .run(existing.id);
-        audit(req.user, 'reouverture_caisse', 'cash_session', existing.id, { date: pDate, motif: 'versement enregistré après clôture' });
-        session = existing;
+        throw Object.assign(new Error('Caisse déjà clôturée : réouvrez-la explicitement avec un motif avant de poursuivre'), {code:'CASH_SESSION_CLOSED'});
       } else {
         const sInfo = db.prepare(
           `INSERT INTO cash_sessions (cash_register_id, session_date, opened_by, opening_balance)
@@ -353,7 +355,7 @@ function createPayment(req, res) {
     res.status(201).json({ id, receiptNumber: db.prepare('SELECT receipt_number FROM payments WHERE id=?').get(id).receipt_number });
   } catch (e) {
     if (e.code === 'CASH_OPEN_FORBIDDEN') return res.status(403).json({ error: e.message });
-    if (e.code === 'DUP' || e.code === 'AUTH_EXPIRED') return res.status(409).json({ error: e.message });
+    if (e.code === 'DUP' || e.code === 'AUTH_EXPIRED' || e.code === 'CASH_SESSION_CLOSED') return res.status(409).json({ error: e.message, code: e.code });
     if (e.code === 'SQLITE_CONSTRAINT_UNIQUE') return res.status(409).json({ error: 'Doublon détecté : ce versement est déjà enregistré' });
     throw e;
   }
@@ -361,160 +363,178 @@ function createPayment(req, res) {
 router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financier'), upload.single('justificatif'), createPayment);
 
 // ---------------------------------------------------------------- DOUBLE VALIDATION
-// Première validation : le caissier confirme la réception.
-router.post('/:id/first-validation', authenticate, (req, res) => {
-  const { note } = req.body || {};
-  const db = getDb();
-  const p = db.prepare('SELECT * FROM payments WHERE id=?').get(req.params.id);
-  if (!p) return res.status(404).json({ error: 'Versement introuvable' });
-  if (p.status !== 'enregistre') return res.status(409).json({ error: `Statut actuel : ${p.status} (validation déjà effectuée ou opération rejetée)` });
-  if (p.cashier_id !== req.user.id && req.user.role_code !== 'administrateur') {
-    return res.status(403).json({ error: 'Seul le caissier ayant enregistré peut confirmer la première validation' });
-  }
-  const tx = db.transaction(() => {
-    db.prepare(`UPDATE payments SET status='valide_caissier', updated_at=datetime('now') WHERE id=?`).run(p.id);
-    db.prepare(
-      `INSERT INTO payment_validations (payment_id, step, action, validated_by, note) VALUES (?,'premiere','accepte',?,?)`
-    ).run(p.id, req.user.id, note || null);
-    db.prepare(`UPDATE payments SET status='en_attente_validation' WHERE id=?`).run(p.id);
-    audit(req.user, 'premiere_validation', 'payment', p.id, { receiptNumber: p.receipt_number });
-  });
-  tx();
-  res.json({ ok: true, status: 'en_attente_validation' });
-});
-
-// Deuxième validation : le responsable financier valide définitivement.
-router.post('/:id/final-validation', authenticate, (req, res) => {
-  const { note } = req.body || {};
-  const db = getDb();
-  if (!['financier', 'administrateur'].includes(req.user.role_code)) {
-    return res.status(403).json({ error: 'La validation définitive est réservée au responsable financier' });
-  }
-  const p = db.prepare('SELECT * FROM payments WHERE id=?').get(req.params.id);
-  if (!p) return res.status(404).json({ error: 'Versement introuvable' });
-  if (p.status !== 'en_attente_validation') return res.status(409).json({ error: `Statut actuel : ${p.status} — seul un versement en attente peut être validé définitivement` });
-  // Règle de sécurité : un même utilisateur ne peut valider les deux étapes.
-  const first = db.prepare(
-    `SELECT validated_by FROM payment_validations WHERE payment_id=? AND step='premiere'`
-  ).get(p.id);
-  if (!first) return res.status(409).json({ error: 'Première validation manquante : validation définitive impossible' });
-  if (first.validated_by === req.user.id) {
-    return res.status(403).json({ error: 'Sécurité : vous avez déjà validé la première étape de cette opération' });
-  }
-  const tx = db.transaction(() => {
-    db.prepare(`UPDATE payments SET status='valide', updated_at=datetime('now') WHERE id=?`).run(p.id);
-    db.prepare(
-      `INSERT INTO payment_validations (payment_id, step, action, validated_by, note) VALUES (?,'deuxieme','accepte',?,?)`
-    ).run(p.id, req.user.id, note || null);
-    audit(req.user, 'deuxieme_validation', 'payment', p.id, { receiptNumber: p.receipt_number });
-    // Marquer l'alerte traitée.
-    db.prepare(`UPDATE notifications SET status='traitee', read_at=datetime('now') WHERE type='versement_attente_validation' AND entity_type='payment' AND entity_id=?`).run(p.id);
-    refreshCollectionStatus(db, p.payment_date);
-  });
-  tx();
-  res.json({ ok: true, status: 'valide' });
-});
-
-// Rejet : motif obligatoire, l'opération est conservée, le caissier est informé.
-router.post('/:id/reject', authenticate, (req, res) => {
-  const { reason } = req.body || {};
-  if (!reason || !reason.trim()) return res.status(400).json({ error: 'Le motif de rejet est obligatoire' });
-  const db = getDb();
-  const p = db.prepare('SELECT * FROM payments WHERE id=?').get(req.params.id);
-  if (!p) return res.status(404).json({ error: 'Versement introuvable' });
-  if (!['financier', 'administrateur'].includes(req.user.role_code)) {
-    return res.status(403).json({ error: 'Le rejet est réservé au responsable financier' });
-  }
-  if (p.status === 'valide') return res.status(409).json({ error: 'Un versement définitivement validé ne peut être rejeté (régularisation via annulation/correction)' });
-  if (p.status === 'annule') return res.status(409).json({ error: 'Opération annulée' });
-  const tx = db.transaction(() => {
-    db.prepare(
-      `UPDATE payments SET status='rejete', reject_reason=?, rejected_by=?, rejected_at=datetime('now'), updated_at=datetime('now') WHERE id=?`
-    ).run(reason, req.user.id, p.id);
-    db.prepare(
-      `INSERT INTO payment_validations (payment_id, step, action, validated_by, note) VALUES (?,'deuxieme','rejete',?,?)`
-    ).run(p.id, req.user.id, reason);
-    audit(req.user, 'rejet_versement', 'payment', p.id, { reason, receiptNumber: p.receipt_number });
-  });
-  tx();
-  // Notification immédiate au caissier : le versement a été rejeté, avec motif.
+// Les contrôles de statut et d'identité sont faits sous verrou d'écriture.
+router.post('/:id/first-validation', authenticate, (req,res)=>{
+  const db=getDb(), note=req.body?.note;
   try {
-    alertRejet(db, p, reason, p.cashier_id);
-  } catch (e) { /* alerte non critique */ }
-  res.json({ ok: true, status: 'rejete' });
+    db.transaction(()=>{
+      const p=paymentForOperation(db,req.params.id);
+      if(p.status!=='enregistre') throw operationError('CONFLICT',`Statut actuel : ${p.status}`);
+      if(p.cashier_id!==req.user.id && req.user.role_code!=='administrateur') throw operationError('FORBIDDEN','Seul le caissier ayant enregistré peut confirmer la première validation');
+      db.prepare("UPDATE payments SET status='en_attente_validation', updated_at=datetime('now') WHERE id=?").run(p.id);
+      db.prepare("INSERT INTO payment_validations(payment_id,step,action,validated_by,note) VALUES (?,'premiere','accepte',?,?)").run(p.id,req.user.id,note||null);
+      audit(req.user,'premiere_validation','payment',p.id,{receiptNumber:p.receipt_number});
+    }).immediate();
+    res.json({ok:true,status:'en_attente_validation'});
+  } catch(e) {return sendOperationError(res,e);}
 });
 
-// Correction d'un versement rejeté : relance le circuit complet de validation.
-router.put('/:id/correct', authenticate, (req, res) => {
-  const { amount, transactionRef, note } = req.body || {};
-  const db = getDb();
-  const p = db.prepare('SELECT * FROM payments WHERE id=?').get(req.params.id);
-  if (!p) return res.status(404).json({ error: 'Versement introuvable' });
-  if (p.status !== 'rejete') return res.status(409).json({ error: 'Seul un versement rejeté peut être corrigé' });
-  if (!['caissier', 'administrateur'].includes(req.user.role_code)) {
-    return res.status(403).json({ error: 'La correction est réservée au caissier' });
-  }
-  if (p.cashier_id !== req.user.id && req.user.role_code !== 'administrateur') {
-    return res.status(403).json({ error: 'Seul le caissier propriétaire peut corriger cette opération' });
-  }
-  const newAmount = amount !== undefined ? parseFloat(amount) : p.amount;
-  if (!(newAmount > 0)) return res.status(400).json({ error: 'Montant invalide' });
-  const tx = db.transaction(() => {
-    db.prepare(
-      `UPDATE payments SET amount=?, transaction_ref=?, note=?, status='enregistre',
-        reject_reason=NULL, rejected_by=NULL, rejected_at=NULL, expected_amount=NULL, variance=NULL, updated_at=datetime('now')
-       WHERE id=?`
-    ).run(newAmount, transactionRef !== undefined ? transactionRef : p.transaction_ref,
-      note !== undefined ? note : p.note, p.id);
-    db.prepare(
-      `INSERT INTO payment_validations (payment_id, step, action, validated_by, note) VALUES (?,'deuxieme','corriger',?,'Correction du caissier après rejet')`
-    ).run(p.id, req.user.id);
-    audit(req.user, 'correction_versement', 'payment', p.id, { newAmount });
-  });
-  tx();
-  res.json({ ok: true, status: 'enregistre' });
+router.post('/:id/final-validation', authenticate, (req,res)=>{
+  const db=getDb(), note=req.body?.note;
+  if(!['financier','administrateur'].includes(req.user.role_code)) return res.status(403).json({error:'La validation définitive est réservée au responsable financier'});
+  try {
+    db.transaction(()=>{
+      const p=paymentForOperation(db,req.params.id);
+      if(p.status!=='en_attente_validation') throw operationError('CONFLICT',`Statut actuel : ${p.status} — seul un versement en attente peut être validé définitivement`);
+      // La dernière première validation est celle du cycle en cours, non celle
+      // d'un cycle antérieur à un rejet ou à une régularisation.
+      const lastCorrection=db.prepare("SELECT COALESCE(MAX(id),0) AS id FROM payment_validations WHERE payment_id=? AND action IN ('rejete','corriger')").get(p.id).id;
+      const first=db.prepare("SELECT validated_by FROM payment_validations WHERE payment_id=? AND step='premiere' AND action='accepte' AND id>? ORDER BY id DESC LIMIT 1").get(p.id,lastCorrection);
+      if(!first) throw operationError('CONFLICT','Première validation du cycle courant manquante');
+      if(first.validated_by===req.user.id) throw operationError('FORBIDDEN','Sécurité : vous avez déjà validé la première étape de cette opération');
+      const recorded=recordedCollected(db,p);
+      if(Math.round(recorded*100)!==Math.round(Number(p.amount)*100)) throw operationError('CONFLICT','Montant déclaré différent des mouvements enregistrés : rejetez et rapprochez avant validation définitive');
+      db.prepare("UPDATE payments SET status='valide',updated_at=datetime('now') WHERE id=?").run(p.id);
+      db.prepare("INSERT INTO payment_validations(payment_id,step,action,validated_by,note) VALUES (?,'deuxieme','accepte',?,?)").run(p.id,req.user.id,note||null);
+      audit(req.user,'deuxieme_validation','payment',p.id,{receiptNumber:p.receipt_number});
+      db.prepare("UPDATE notifications SET status='traitee',read_at=datetime('now') WHERE type='versement_attente_validation' AND entity_type='payment' AND entity_id=?").run(p.id);
+      refreshCollectionStatus(db,p.payment_date);
+    }).immediate();
+    res.json({ok:true,status:'valide'});
+  } catch(e) {return sendOperationError(res,e);}
 });
 
-// Annulation (régularisation) — jamais de suppression ; historique conservé.
-router.post('/:id/cancel', authenticate, (req, res) => {
-  const { reason } = req.body || {};
-  if (!reason) return res.status(400).json({ error: 'Le motif d\'annulation est obligatoire' });
-  const db = getDb();
-  const p = db.prepare('SELECT * FROM payments WHERE id=?').get(req.params.id);
-  if (!p) return res.status(404).json({ error: 'Versement introuvable' });
-  if (p.status === 'valide') return res.status(409).json({ error: 'Une opération validée définitivement ne peut être annulée sans régularisation tracée (utiliser la régularisation)' });
-  if (!['administrateur', 'financier', 'direction'].includes(req.user.role_code)) {
-    return res.status(403).json({ error: 'L\'annulation nécessite un droit administratif' });
-  }
-  db.prepare(`UPDATE payments SET status='annule', note=?, updated_at=datetime('now') WHERE id=?`)
-    .run(`[ANNULÉ] ${reason}`, p.id);
-  audit(req.user, 'annulation_versement', 'payment', p.id, { reason });
-  res.json({ ok: true, status: 'annule' });
+router.post('/:id/reject', authenticate, (req,res)=>{
+  const reason=typeof req.body?.reason==='string'?req.body.reason.trim():'';
+  if(!reason || reason.length>500) return res.status(400).json({error:'Motif de rejet obligatoire (500 caractères maximum)'});
+  if(!['financier','administrateur'].includes(req.user.role_code)) return res.status(403).json({error:'Le rejet est réservé au responsable financier'});
+  const db=getDb();let payment;
+  try {
+    payment=db.transaction(()=>{
+      const p=paymentForOperation(db,req.params.id);
+      if(!['enregistre','valide_caissier','en_attente_validation'].includes(p.status)) throw operationError('CONFLICT',`Statut actuel : ${p.status} — rejet impossible`);
+      db.prepare("UPDATE payments SET status='rejete', reject_reason=?, rejected_by=?, rejected_at=datetime('now'), updated_at=datetime('now') WHERE id=?").run(reason,req.user.id,p.id);
+      db.prepare("INSERT INTO payment_validations(payment_id,step,action,validated_by,note) VALUES (?,'deuxieme','rejete',?,?)").run(p.id,req.user.id,reason);
+      audit(req.user,'rejet_versement','payment',p.id,{reason,receiptNumber:p.receipt_number});
+      refreshCollectionStatus(db,p.payment_date);
+      return p;
+    }).immediate();
+  } catch(e) {return sendOperationError(res,e);}
+  try {alertRejet(db,payment,reason,payment.cashier_id);} catch(e) { /* alerte non critique */ }
+  res.json({ok:true,status:'rejete'});
 });
 
-// Régularisation d'un versement valide (traçabilité obligatoire).
-router.post('/:id/regularize', authenticate, (req, res) => {
-  const { reason, correctedAmount } = req.body || {};
-  if (!reason) return res.status(400).json({ error: 'Le motif de régularisation est obligatoire' });
-  const db = getDb();
-  const p = db.prepare('SELECT * FROM payments WHERE id=?').get(req.params.id);
-  if (!p) return res.status(404).json({ error: 'Versement introuvable' });
-  if (!['administrateur', 'financier'].includes(req.user.role_code)) {
-    return res.status(403).json({ error: 'La régularisation est réservée au responsable financier' });
-  }
-  const newAmount = correctedAmount !== undefined ? parseFloat(correctedAmount) : p.amount;
-  const tx = db.transaction(() => {
-    db.prepare(
-      `UPDATE payments SET amount=?, expected_amount=?, variance=?, note=?, updated_at=datetime('now') WHERE id=?`
-    ).run(newAmount, p.amount, newAmount - p.amount, `[RÉGULARISÉ] ${reason}`, p.id);
-    db.prepare(
-      `INSERT INTO payment_validations (payment_id, step, action, validated_by, note) VALUES (?,'deuxieme','corriger',?,?)`
-    ).run(p.id, req.user.id, `Régularisation : ${reason}`);
-    audit(req.user, 'regularisation_versement', 'payment', p.id, { reason, newAmount });
-    refreshCollectionStatus(db, p.payment_date);
-  });
-  tx();
-  res.json({ ok: true });
+// Une déclaration et les fonds effectivement reçus sont deux grandeurs distinctes.
+// Toutes les vérifications et écritures sont effectuées dans une transaction immédiate.
+function operationError(code, message) { return Object.assign(new Error(message), {code}); }
+function parseMoney(value) {
+  if (!['number','string'].includes(typeof value)) return null;
+  const text=String(value).trim();
+  if (!/^(?:\d+)(?:\.\d{1,2})?$/.test(text)) return null;
+  const n=Number(text); return Number.isFinite(n) && n<=Number.MAX_SAFE_INTEGER/100 ? n : null;
+}
+function recordedCollected(db,p) {
+  // Refuser les données historiques ambiguës plutôt que les réparer silencieusement.
+  const movements=db.prepare("SELECT cash_session_id,type,amount,payment_method FROM cash_movements WHERE payment_id=?").all(p.id);
+  if (movements.filter(m=>m.type==='encaissement').length!==1 || movements.some(m=>m.cash_session_id!==p.cash_session_id || !['encaissement','ajustement','regularisation'].includes(m.type)||m.payment_method!==p.payment_method)) throw operationError('CONFLICT','Mouvements historiques ambigus : contrôle comptable requis');
+  const oldTotal=movements.reduce((total,m)=>total+Number(m.amount),0);
+  if (!Number.isFinite(oldTotal) || oldTotal<0 || oldTotal>Number.MAX_SAFE_INTEGER/100 || Math.abs(oldTotal*100-Math.round(oldTotal*100))>1e-6) throw operationError('CONFLICT','Mouvements historiques invalides : contrôle comptable requis');
+  return oldTotal;
+}
+function adjustCollected(db, p, body, user) {
+  const actual=parseMoney(body.actualCollected), kind=body.adjustmentKind;
+  const reason=typeof body.adjustmentReason==='string' ? body.adjustmentReason.trim() : '';
+  if (actual===null) throw operationError('INVALID','Montant réellement encaissé obligatoire');
+  if (!['aucun','correction_saisie','encaissement','remboursement'].includes(kind)) throw operationError('INVALID','Nature de l’ajustement obligatoire');
+  const session=db.prepare('SELECT status FROM cash_sessions WHERE id=?').get(p.cash_session_id);
+  if (!session || session.status!=='ouverte') throw operationError('CONFLICT','Caisse absente ou clôturée : vérifiez ou réouvrez-la explicitement avant toute modification');
+  const oldTotal=recordedCollected(db,p);
+  const deltaCents=Math.round(actual*100)-Math.round(oldTotal*100), delta=deltaCents/100;
+  if ((deltaCents===0 && kind!=='aucun') || (deltaCents>0 && !['correction_saisie','encaissement'].includes(kind)) || (deltaCents<0 && !['correction_saisie','remboursement'].includes(kind))) throw operationError('INVALID','Nature de l’ajustement incompatible avec le montant réellement encaissé');
+  if ((deltaCents!==0 && !reason) || reason.length>500) throw operationError('INVALID','Motif de l’ajustement obligatoire (500 caractères maximum)');
+  if (deltaCents!==0) db.prepare("INSERT INTO cash_movements(cash_session_id,payment_id,type,amount,payment_method,note,created_by) VALUES(?,?,'ajustement',?,?,?,?)").run(p.cash_session_id,p.id,delta,p.payment_method,`[${kind}] ${reason}`,user.id);
+  return {oldCollected:oldTotal,actualCollected:actual,adjustment:delta,adjustmentKind:kind,adjustmentReason:reason};
+}
+function sendOperationError(res,e) {
+  if (e.code==='NOT_FOUND') return res.status(404).json({error:e.message});
+  if (e.code==='FORBIDDEN') return res.status(403).json({error:e.message});
+  if (e.code==='CONFLICT') return res.status(409).json({error:e.message});
+  if (e.code==='INVALID') return res.status(400).json({error:e.message});
+  throw e;
+}
+function paymentForOperation(db,id) {
+  const p=db.prepare('SELECT * FROM payments WHERE id=?').get(id);
+  if(!p) throw operationError('NOT_FOUND','Versement introuvable');
+  return p;
+}
+
+// Correction d'un versement rejeté : le circuit de validation redémarre.
+router.put('/:id/correct', authenticate, (req,res) => {
+  const b=req.body||{}, newAmount=parseMoney(b.amount);
+  if(newAmount===null || newAmount<=0) return res.status(400).json({error:'Montant corrigé invalide'});
+  const db=getDb();
+  try {
+    const result=db.transaction(()=>{
+      const p=paymentForOperation(db,req.params.id);
+      if (!['caissier','administrateur'].includes(req.user.role_code) || (p.cashier_id!==req.user.id && req.user.role_code!=='administrateur')) throw operationError('FORBIDDEN','Seul le caissier propriétaire ou l’administrateur peut corriger cette opération');
+      if(p.status!=='rejete') throw operationError('CONFLICT','Seul un versement rejeté peut être corrigé');
+      const adjustment=adjustCollected(db,p,b,req.user);
+      db.prepare(`UPDATE payments SET amount=?, transaction_ref=?, note=?, status='enregistre',
+        reject_reason=NULL, rejected_by=NULL, rejected_at=NULL, expected_amount=NULL, variance=NULL, updated_at=datetime('now') WHERE id=?`).run(newAmount,b.transactionRef!==undefined?b.transactionRef:p.transaction_ref,b.note!==undefined?b.note:p.note,p.id);
+      db.prepare("INSERT INTO payment_validations(payment_id,step,action,validated_by,note) VALUES (?,'deuxieme','corriger',?,'Correction du caissier après rejet')").run(p.id,req.user.id);
+      audit(req.user,'correction_versement','payment',p.id,{oldAmount:p.amount,newAmount,...adjustment});
+      refreshCollectionStatus(db,p.payment_date);
+      return adjustment;
+    }).immediate();
+    res.json({ok:true,status:'enregistre',...result});
+  } catch(e) {return sendOperationError(res,e);}
+});
+
+// L'annulation ne suppose pas un remboursement : les fonds restant en caisse
+// sont déclarés explicitement et toute différence donne lieu à un mouvement.
+router.post('/:id/cancel', authenticate, (req,res)=>{
+  const b=req.body||{}, reason=typeof b.reason==='string'?b.reason.trim():'';
+  if(!reason || reason.length>500) return res.status(400).json({error:"Motif d'annulation obligatoire (500 caractères maximum)"});
+  if(!['administrateur','financier','direction'].includes(req.user.role_code)) return res.status(403).json({error:"L'annulation nécessite un droit administratif"});
+  const db=getDb();
+  try {
+    const result=db.transaction(()=>{
+      const p=paymentForOperation(db,req.params.id);
+      if(p.status==='valide') throw operationError('CONFLICT','Un versement validé ne peut pas être annulé par cette procédure');
+      if(p.status==='annule') throw operationError('CONFLICT','Versement déjà annulé');
+      const adjustment=adjustCollected(db,p,b,req.user);
+      db.prepare("UPDATE payments SET status='annule', updated_at=datetime('now') WHERE id=?").run(p.id);
+      db.prepare("INSERT INTO payment_validations(payment_id,step,action,validated_by,note) VALUES (?,'deuxieme','corriger',?,?)").run(p.id,req.user.id,`Annulation : ${reason}`);
+      audit(req.user,'annulation_versement','payment',p.id,{reason,oldAmount:p.amount,...adjustment});
+      refreshCollectionStatus(db,p.payment_date);
+      return adjustment;
+    }).immediate();
+    res.json({ok:true,status:'annule',...result});
+  } catch(e) {return sendOperationError(res,e);}
+});
+
+// La régularisation d'un versement validé repasse par les deux validations :
+// le précédent état et les mouvements d'origine restent tracés dans l'audit.
+router.post('/:id/regularize', authenticate, (req,res)=>{
+  const b=req.body||{}, reason=typeof b.reason==='string'?b.reason.trim():'';
+  if(!reason || reason.length>500) return res.status(400).json({error:'Motif de régularisation obligatoire (500 caractères maximum)'});
+  if(!['administrateur','financier'].includes(req.user.role_code)) return res.status(403).json({error:'La régularisation est réservée au responsable financier'});
+  const newAmount=parseMoney(b.correctedAmount);
+  if(newAmount===null || newAmount<=0) return res.status(400).json({error:'Montant corrigé invalide'});
+  const db=getDb();
+  try {
+    const result=db.transaction(()=>{
+      const p=paymentForOperation(db,req.params.id);
+      if(p.status!=='valide') throw operationError('CONFLICT','Seul un versement validé peut être régularisé');
+      const adjustment=adjustCollected(db,p,b,req.user);
+      db.prepare(`UPDATE payments SET amount=?, expected_amount=?, variance=?, status='enregistre', updated_at=datetime('now') WHERE id=?`).run(newAmount,p.amount,newAmount-p.amount,p.id);
+      db.prepare("INSERT INTO payment_validations(payment_id,step,action,validated_by,note) VALUES (?,'deuxieme','corriger',?,?)").run(p.id,req.user.id,`Régularisation : ${reason}`);
+      audit(req.user,'regularisation_versement','payment',p.id,{reason,oldAmount:p.amount,newAmount,oldStatus:p.status,...adjustment});
+      refreshCollectionStatus(db,p.payment_date);
+      return adjustment;
+    }).immediate();
+    res.json({ok:true,status:'enregistre',...result});
+  } catch(e) {return sendOperationError(res,e);}
 });
 
 // Marquer un paiement électronique comme vérifié (intervention humaine ; aucune vérification automatique n'est fabriquée).
@@ -612,25 +632,26 @@ router.get('/:id/receipt', async (req, res) => {
   const vehicle = p.vehicle_registration ? { brand: p.vehicle_brand, model: p.vehicle_model, registration: p.vehicle_registration } : null;
   const cashier = { full_name: p.cashier_name };
 
-  // Récupération des validations (noms des valideurs) pour les signatures de la facture.
-  const validations = db.prepare(
-    `SELECT v.step, v.validated_at, u.full_name AS validated_by_name
-     FROM payment_validations v LEFT JOIN users u ON u.id=v.validated_by
-     WHERE v.payment_id=? ORDER BY v.id`
-  ).all(p.id);
-  const firstValid = validations.find((v) => v.step === 'premiere');
-  const secondValid = validations.find((v) => v.step === 'deuxieme');
-  // Dates/heures réelles de validation (jamais la date d'impression).
-  const cashierValidatedAt = firstValid ? firstValid.validated_at : null;
-  const financierValidatedAt = secondValid ? secondValid.validated_at : null;
-  const signatureOptions = {
-    cashierName: p.cashier_name || cashier.full_name,
-    financierName: secondValid && secondValid.validated_by_name ? secondValid.validated_by_name : null,
-    cashierValidated: !!firstValid || p.status === 'valide' || p.status === 'valide_caissier' || p.status === 'en_attente_validation',
-    financierValidated: p.status === 'valide',
-    // Dates/heures réelles de validation pour les visas du reçu.
-    cashierValidatedAt,
-    financierValidatedAt,
+  // Les mouvements sont une trace enregistrée, pas une preuve de l'argent physique.
+  const moves=db.prepare('SELECT cash_session_id,type,amount,payment_method FROM cash_movements WHERE payment_id=?').all(p.id);
+  const validMoves=moves.filter(m=>m.type==='encaissement').length===1 && moves.every(m=>m.cash_session_id===p.cash_session_id && m.payment_method===p.payment_method && ['encaissement','ajustement','regularisation'].includes(m.type) && Number.isFinite(m.amount));
+  p.recorded_cash_total=validMoves ? moves.reduce((sum,m)=>sum+m.amount,0) : null;
+
+  // Un rejet ou une correction termine le cycle précédent : aucun visa ancien
+  // ne peut être présenté comme une validation du montant actuel.
+  const validations=db.prepare(`SELECT v.id,v.step,v.action,v.validated_at,u.full_name AS validated_by_name
+    FROM payment_validations v LEFT JOIN users u ON u.id=v.validated_by WHERE v.payment_id=? ORDER BY v.id`).all(p.id);
+  const lastBoundary=validations.filter(v=>['rejete','corriger'].includes(v.action)).at(-1)?.id || 0;
+  const current=validations.filter(v=>v.id>lastBoundary && v.action==='accepte');
+  const firstValid=current.filter(v=>v.step==='premiere').at(-1);
+  const secondValid=current.filter(v=>v.step==='deuxieme').at(-1);
+  const signatureOptions={
+    cashierName:p.cashier_name || cashier.full_name,
+    financierName:secondValid?.validated_by_name || null,
+    cashierValidated:!!firstValid && ['en_attente_validation','valide_caissier','valide'].includes(p.status),
+    financierValidated:!!secondValid && p.status==='valide',
+    cashierValidatedAt:firstValid?.validated_at || null,
+    financierValidatedAt:secondValid?.validated_at || null,
   };
 
   // Format Excel (reçu professionnel avec identité NTL / NDAW TRANSPORTS LOGISTIQUE).

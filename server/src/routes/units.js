@@ -3,6 +3,7 @@ const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { audit } = require('../services/businessRules');
 const { attribuerIdentifiant, identifierDeEntite } = require('../services/identifiants');
+const { scopeProfile } = require('../services/scoping');
 
 const router = express.Router();
 router.use(authenticate);
@@ -11,13 +12,13 @@ router.use(require('../middleware/auth').blockReadOnly);
 router.get('/', (req, res) => {
   const db = getDb();
   // Isolement : un responsable d'unité / un caissier ne voit que sa propre unité.
-  const restricted = req.user.role_code === 'responsable_unite' || req.user.role_code === 'caissier';
+  const profile=scopeProfile(req.user);
   const args = [];
   let scopeSql = '';
-  if (restricted) {
-    // Aucune unité rattachée → aucune unité visible.
-    scopeSql = 'WHERE u.id = ?';
-    args.push(req.user.unit_id);
+  if (!profile.global) {
+    // Aucune unité rattachée ou fonction inconnue → aucune unité visible.
+    scopeSql = profile.unitId == null ? 'WHERE 1=0' : 'WHERE u.id = ?';
+    if(profile.unitId != null) args.push(profile.unitId);
   }
   const rows = db.prepare(
     `SELECT u.*, (SELECT COUNT(*) FROM drivers d WHERE d.unit_id=u.id) AS driver_count,

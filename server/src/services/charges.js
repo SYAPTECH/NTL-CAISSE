@@ -113,10 +113,11 @@ function totalVersement(db, paymentId) {
 // Agrégats (pour dashboard / exports) : totaux par catégorie, par unité, par période.
 function agreges(db, opts = {}) {
   const database = db || getDb();
-  const { unitId, from, to, driverId, vehicleId } = opts;
+  const { unitId, from, to, driverId, vehicleId, cashierId } = opts;
   const where = [];
   const args = [];
   if (unitId) { where.push('p.unit_id = ?'); args.push(unitId); }
+  if (cashierId) { where.push('p.cashier_id = ?'); args.push(cashierId); }
   if (driverId) { where.push('p.driver_id = ?'); args.push(driverId); }
   if (vehicleId) { where.push('p.vehicle_id = ?'); args.push(vehicleId); }
   if (from) { where.push('p.payment_date >= ?'); args.push(from); }

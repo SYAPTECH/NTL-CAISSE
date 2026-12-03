@@ -1,7 +1,7 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
-const { scopeClause, inScope } = require('../services/scoping');
+const { scopeClause, inScope, scopeProfile } = require('../services/scoping');
 const { audit } = require('../services/businessRules');
 const { attribuerIdentifiant, libererIdentifiantParEntite, identifierDeEntite } = require('../services/identifiants');
 const { getMontantActif } = require('../services/paymentAmounts');
@@ -81,22 +81,27 @@ router.get('/:id', (req, res) => {
   // Protection : un responsable d'unité / un caissier ne peut consulter
   // qu'un véhicule de sa propre unité (sa caisse).
   if (!inScope(req.user, v)) return res.status(403).json({ error: 'Accès refusé — ce véhicule n\'appartient pas à votre unité/caisse' });
+  // Même sur une fiche accessible, appliquer les périmètres aux données liées.
+  const assignmentsScope = scopeClause(req.user, 'd');
+  const paymentsScope = require('../services/scoping').paymentScopeClause(req.user, 'p');
   const history = db.prepare(
     `SELECT va.*, d.last_name, d.first_name, d.matricule, u.full_name AS done_by_name
      FROM vehicle_assignments va
      JOIN drivers d ON d.id = va.driver_id
      LEFT JOIN users u ON u.id = va.done_by
-     WHERE va.vehicle_id=? ORDER BY va.start_at DESC`
-  ).all(v.id);
+     WHERE va.vehicle_id=? ${assignmentsScope.clause ? `AND ${assignmentsScope.clause}` : ''} ORDER BY va.start_at DESC`
+  ).all(v.id, ...assignmentsScope.args);
   const payments = db.prepare(
     `SELECT p.*, d.last_name AS driver_last_name, d.first_name AS driver_first_name
      FROM payments p JOIN drivers d ON d.id = p.driver_id
-     WHERE p.vehicle_id=? ORDER BY p.payment_date DESC, p.payment_time DESC LIMIT 200`
-  ).all(v.id);
+     WHERE p.vehicle_id=? ${paymentsScope.clause ? `AND ${paymentsScope.clause}` : ''} ORDER BY p.payment_date DESC, p.payment_time DESC LIMIT 200`
+  ).all(v.id, ...paymentsScope.args);
   res.json({ ...v, assignments: history, payments });
 });
 
-router.post('/', requireRole('administrateur', 'direction', 'responsable_unite'), (req, res) => {
+// L'autorisation vehicles.create est vérifiée par routePermissions. Le droit
+// accordé individuellement ne modifie jamais le périmètre de l'utilisateur.
+router.post('/', (req, res) => {
   const { vehicleIdentifier, registration, brand, model, type, unitId, dailyTargetAmount, observations, transmission } = req.body || {};
   if (!registration || !brand || !model) {
     return res.status(400).json({ error: 'Immatriculation, marque et modèle obligatoires' });
@@ -106,18 +111,21 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   if (!TRANSMISSIONS_AUTORISEES.includes(transmissionVal)) {
     return res.status(400).json({ error: 'Type de transmission obligatoire. Valeurs autorisées : ' + TRANSMISSIONS_AUTORISEES.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(' / ') });
   }
-  if (req.user.role_code === 'responsable_unite' && unitId && unitId !== req.user.unit_id) {
+  const scope = scopeProfile(req.user);
+  if (!scope.global && (scope.unitId == null || (unitId && Number(unitId) !== scope.unitId))) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
-  // Pour un responsable d'unité, l'unité est forcée à sa propre unité.
-  const unitIdFinal = req.user.role_code === 'responsable_unite'
-    ? req.user.unit_id
-    : (unitId || null);
+  const unitIdFinal = scope.global ? (unitId || null) : scope.unitId;
   const typeVal = req.body.type || 'camion';
   if (!TYPES_AUTORISES.includes(typeVal)) {
     return res.status(400).json({ error: 'Type de véhicule invalide. Valeurs autorisées : ' + TYPES_AUTORISES.join(', ') });
   }
   const db = getDb();
+  const delegated = !['administrateur', 'direction', 'responsable_unite'].includes(req.user.role_code);
+  const official = getMontantActif(db);
+  if (delegated && dailyTargetAmount != null && Number(dailyTargetAmount) !== 0 && (!official || Number(dailyTargetAmount) !== Number(official.amount))) {
+    return res.status(403).json({error:'La création seule ne permet pas de modifier le montant de versement'});
+  }
   // Option « Autre » : persister la marque/modèle personnalisée si absente.
   let brandFinal = String(brand).trim();
   let modelFinal = String(model).trim();
@@ -144,6 +152,9 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
   try {
     const tx = db.transaction(() => {
       const central = getMontantActif(db);
+      if (delegated && dailyTargetAmount != null && Number(dailyTargetAmount) !== 0 && (!central || Number(dailyTargetAmount) !== Number(central.amount))) {
+        throw Object.assign(new Error('Le montant officiel a changé ; actualisez la page'), {code:'TARGET_CHANGED'});
+      }
       const target = dailyTargetAmount !== undefined && dailyTargetAmount !== null && Number(dailyTargetAmount) > 0
         ? Number(dailyTargetAmount)
         : (central ? central.amount : 0);
@@ -162,11 +173,12 @@ router.post('/', requireRole('administrateur', 'direction', 'responsable_unite')
       audit(req.user, 'creation_vehicule', 'vehicle', vehId, { registration, identifier: identifierFinal });
       return { vehId, identifierFinal };
     });
-    const { vehId, identifierFinal } = tx();
+    const { vehId, identifierFinal } = tx.immediate();
     res.status(201).json({ id: vehId, vehicle_identifier: identifierFinal });
   } catch (e) {
     // Identifiant déjà attribué (INUSE) ou contrainte UNIQUE (identifiant ou
     // immatriculation déjà utilisé) : message explicatif, création refusée.
+    if (e.code === 'TARGET_CHANGED') return res.status(409).json({error:e.message});
     if (e.code === 'INUSE') {
       return res.status(409).json({ error: `${e.message}. Choisissez un autre numéro ou utilisez l'ajout automatique.` });
     }

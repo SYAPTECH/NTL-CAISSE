@@ -28,7 +28,10 @@ router.get('/', (req, res) => {
   // si l'unité d'origine est différente.
   if (req.user.role_code === 'caissier') {
     opts.replacementCashierId = req.user.id;
-  } else if (!p.global && p.unitId != null) {
+  } else if (!p.global) {
+    if(p.unitId == null) return res.status(403).json({error:'Périmètre non défini'});
+    // Le filtre utilisateur ne doit pas neutraliser le filtre imposé par unité.
+    delete opts.replacementCashierId;
     opts.unitId = p.unitId;
   }
   res.json({ autorisations: exceptions.lister(db, opts) });
@@ -40,7 +43,7 @@ router.get('/:id', (req, res) => {
   const p = scopeProfile(req.user);
   const a = exceptions.getParId(db, req.params.id);
   if (!a) return res.status(404).json({ error: 'Autorisation introuvable' });
-  if (!p.global && Number(a.origin_unit_id) !== p.unitId) {
+  if (!p.global && (req.user.role_code === 'caissier' ? a.replacement_cashier_id !== req.user.id : p.unitId == null || Number(a.origin_unit_id) !== p.unitId)) {
     return res.status(403).json({ error: 'Accès refusé' });
   }
   res.json({ autorisation: a });
@@ -57,7 +60,7 @@ router.post('/', requireRole('responsable_unite', 'administrateur', 'direction',
   const driver = db.prepare('SELECT * FROM drivers WHERE id=?').get(driverId);
   if (!driver) return res.status(404).json({ error: 'Chauffeur introuvable' });
   // Un responsable d'unité ne peut autoriser que pour sa propre unité.
-  if (!p.global && p.unitId != null && Number(driver.unit_id) !== p.unitId) {
+  if (!p.global && (p.unitId == null || Number(driver.unit_id) !== p.unitId)) {
     return res.status(403).json({ error: 'Accès refusé — ce chauffeur n\'appartient pas à votre unité' });
   }
   try {
@@ -100,7 +103,7 @@ router.post('/:id/utiliser', requireRole('caissier', 'administrateur', 'directio
   const p = scopeProfile(req.user);
   const a = exceptions.getParId(db, req.params.id);
   if (!a) return res.status(404).json({ error: 'Autorisation introuvable' });
-  if (!p.global && Number(a.replacement_cashier_id) !== req.user.id && Number(a.origin_unit_id) !== p.unitId) {
+  if (!p.global && (req.user.role_code === 'caissier' ? a.replacement_cashier_id !== req.user.id : p.unitId == null || Number(a.origin_unit_id) !== p.unitId)) {
     return res.status(403).json({ error: 'Accès refusé' });
   }
   try {

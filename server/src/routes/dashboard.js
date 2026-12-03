@@ -1,12 +1,23 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate } = require('../middleware/auth');
-const { scopeClause, scopeProfile } = require('../services/scoping');
+const { scopeClause, scopeProfile, RESTRICTED_ROLES } = require('../services/scoping');
 
 const router = express.Router();
 router.use(authenticate);
 router.use(require('../middleware/auth').blockReadOnly);
 router.use(require('../services/userPermissions').routePermissions('dashboard'));
+// Ces requêtes historiques utilisent des règles spécifiques de caisse : une
+// fonction non reconnue ne doit jamais retomber sur le calcul global implicite.
+router.use((req,res,next)=>{
+  if (!scopeProfile(req.user).global && !RESTRICTED_ROLES.includes(req.user.role_code)) return res.status(403).json({error:'Périmètre de tableau de bord non défini pour cette fonction'});
+  next();
+});
+function unitFilter(user, prefix='') {
+  const profile=scopeProfile(user);
+  if(profile.global)return '';
+  return profile.unitId == null ? ' AND 1=0' : ` AND ${prefix}unit_id=${profile.unitId}`;
+}
 
 function dateRange(days, fromDate) {
   const d = fromDate ? new Date(fromDate) : new Date();
@@ -56,15 +67,17 @@ router.get('/', (req, res) => {
   ).get(today).total || 0;
   const resteACollecter = Math.max(0, attendues - fin.recettes_enregistrees);
 
+  const unitScope=unitFilter(req.user);
+  const restScope=scopeProfile(req.user).global ? '' : `AND driver_id IN (SELECT id FROM drivers WHERE 1=1 ${unitScope})`;
   const op = db.prepare(
     `SELECT
-      (SELECT COUNT(*) FROM drivers WHERE status='actif' ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS chauffeurs_actifs,
-      (SELECT COUNT(*) FROM vehicles WHERE status='en_service' ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS vehicules_actifs,
+      (SELECT COUNT(*) FROM drivers WHERE status='actif' ${unitScope}) AS chauffeurs_actifs,
+      (SELECT COUNT(*) FROM vehicles WHERE status='en_service' ${unitScope}) AS vehicules_actifs,
       (SELECT COUNT(*) FROM payments p WHERE p.payment_date=? ${scope}) AS versements_jour,
-      (SELECT COUNT(*) FROM daily_collections WHERE collection_date=? AND status='encaisse' ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS chauffeurs_a_jour,
-      (SELECT COUNT(*) FROM daily_collections WHERE collection_date=? AND status IN ('attendu','partiel','retard') ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS chauffeurs_retard,
-      (SELECT COUNT(*) FROM vehicles WHERE status IN ('immobilise','hors_service','maintenance') ${req.user.role_code === 'responsable_unite' ? `AND unit_id=${req.user.unit_id}` : ''}) AS vehicules_immobilises,
-      (SELECT COUNT(*) FROM driver_rest_days WHERE status='en_attente' ${req.user.role_code === 'responsable_unite' ? `AND driver_id IN (SELECT id FROM drivers WHERE unit_id=${req.user.unit_id})` : ''}) AS demandes_repos
+      (SELECT COUNT(*) FROM daily_collections WHERE collection_date=? AND status='encaisse' ${unitScope}) AS chauffeurs_a_jour,
+      (SELECT COUNT(*) FROM daily_collections WHERE collection_date=? AND status IN ('attendu','partiel','retard') ${unitScope}) AS chauffeurs_retard,
+      (SELECT COUNT(*) FROM vehicles WHERE status IN ('immobilise','hors_service','maintenance') ${unitScope}) AS vehicules_immobilises,
+      (SELECT COUNT(*) FROM driver_rest_days WHERE status='en_attente' ${restScope}) AS demandes_repos
     `
   ).get(today, today, today);
 
@@ -98,7 +111,7 @@ router.get('/cashiers', (req, res) => {
       COALESCE(SUM(CASE WHEN p.status='valide' THEN p.amount END),0) AS valide,
       COALESCE(SUM(CASE WHEN p.status!='valide' AND p.status!='rejete' AND p.status!='annule' THEN p.amount END),0) AS en_cours,
       COUNT(p.id) AS nb_versements,
-      (SELECT COALESCE(SUM(c.target_amount),0) FROM daily_collections c WHERE c.collection_date=?) AS objectif_total
+      (SELECT COALESCE(SUM(c.target_amount),0) FROM daily_collections c WHERE c.collection_date=? ${unitFilter(req.user,'c.')}) AS objectif_total
      FROM users u
      LEFT JOIN payments p ON p.cashier_id=u.id AND p.payment_date=?
      JOIN roles rr ON rr.id = u.role_id

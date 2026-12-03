@@ -22,6 +22,9 @@ function transmissionLabel(t) {
 export default function Vehicles() {
   const { user } = useAuth();
   const canManage = user.role_code !== 'caissier' && user.role_code !== 'pdg';
+  const canCreate = user.role_code !== 'pdg' && user.permissions?.['vehicles.create'] === true;
+  const isRestricted = user.role_code === 'caissier' || user.role_code === 'responsable_unite';
+  const delegatedCreate = !['administrateur', 'direction', 'responsable_unite'].includes(user.role_code);
   const list = useAsync(() => api('GET', '/vehicles'), []);
   const [catalog, setCatalog] = useState({ marques_modeles: [], types: TYPES });
   const [units, setUnits] = useState([]);
@@ -37,6 +40,10 @@ export default function Vehicles() {
   React.useEffect(() => { const refresh = () => api('GET', '/admin/montants').then(r => setOfficialAmount(r.montant?.amount ?? null)).catch(() => {}); refresh(); window.addEventListener('online', refresh); window.addEventListener('focus', refresh); return () => { window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); }; }, []);
   const [detail, setDetail] = useState(null);
   const [msg, setMsg] = useState('');
+  const openDetail = async (v) => {
+    try { setDetail(await api('GET', `/vehicles/${v.id}`)); }
+    catch (e) { setDetail(null); setMsg(e.message); }
+  };
 
   React.useEffect(() => {
     Promise.all([api('GET', '/vehicles/modeles'), api('GET', '/units')])
@@ -108,7 +115,7 @@ export default function Vehicles() {
   return (
     <div>
       {msg && <div className="card" style={{ background: 'var(--green-soft)', color: 'var(--green)' }}>{msg}</div>}
-      <Card title="Parc automobile" actions={canManage && user.permissions?.['vehicles.create'] !== false ? <button className="btn" onClick={() => setForm({ ...emptyForm, dailyTargetAmount: officialAmount ?? '' })}>+ Ajouter</button> : null}>
+      <Card title="Parc automobile" actions={canCreate ? <button className="btn" onClick={() => setForm({ ...emptyForm, unitId: isRestricted ? user.unit_id || '' : '', dailyTargetAmount: officialAmount ?? '' })}>+ Ajouter</button> : null}>
         <div className="toolbar">
           <input placeholder="Recherche (immatriculation, marque, modèle)" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 340 }} />
         </div>
@@ -124,7 +131,7 @@ export default function Vehicles() {
             { key: 'status', label: 'Statut', render: (v) => <Badge status={v.status} /> },
             { key: 'actions', label: '', render: (v) => (
               <div className="flex">
-                {user.permissions?.['history.view'] !== false && <button className="btn secondary sm" onClick={() => setDetail(v)}>Historique</button>}
+                {user.permissions?.['history.view'] !== false && user.permissions?.['payments.view'] !== false && <button className="btn secondary sm" onClick={() => openDetail(v)}>Historique</button>}
                 {canManage && user.permissions?.['vehicles.update'] !== false && <button className="btn secondary sm" onClick={() => setForm({ ...v, unitId: v.unit_id || '', dailyTargetAmount: v.daily_target_amount || '', targetException: !!v.target_exception })}>Modifier</button>}
                 {canManage && user.permissions?.['vehicles.delete'] !== false && <button className="btn danger sm" onClick={() => setDelTarget(v)}>Supprimer</button>}
               </div>
@@ -222,8 +229,9 @@ export default function Vehicles() {
                   { value: 'hors_service', label: 'Hors service' },
                 ]} />
             </Field>
-            <Field label="Recette journalière (FCFA)"><input type="number" readOnly={officialAmount != null && !form.targetException} value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
+            <Field label="Recette journalière (FCFA)"><input type="number" readOnly={(delegatedCreate && !form.id) || (officialAmount != null && !form.targetException)} value={form.dailyTargetAmount} onChange={(e) => setForm({ ...form, dailyTargetAmount: e.target.value })} /></Field>
           </div>
+          {delegatedCreate && !form.id && <p className="muted">Le montant officiel est appliqué automatiquement ; la création seule ne permet pas de le modifier.</p>}
           {form.id && (
             <label className="field" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0', fontSize: 13 }}>
               <input type="checkbox" checked={!!form.targetException}
@@ -235,7 +243,7 @@ export default function Vehicles() {
         </Modal>
       )}
 
-      {detail && (
+      {detail && user.permissions?.['history.view'] !== false && user.permissions?.['payments.view'] !== false && (
         <Modal title={`Véhicule ${detail.registration} — historique d'affectations`} onClose={() => setDetail(null)}>
           <p style={{ margin: '0 0 12px' }}>
             <b>{detail.brand} {detail.model}</b> — Identifiant <b>{detail.vehicle_identifier}</b> —

@@ -19,7 +19,7 @@ export default function RestDays() {
     try {
       await api('POST', `/rest-days/rest-days/${r.id}/decide`, { decision, justification });
       setMsg('Décision enregistrée'); rests.reload();
-    } catch (e) { setMsg(e.message); }
+    } catch (e) { setMsg(e.message); if (e.status === 409) rests.reload(); }
   };
 
   const saveRest = async () => {
@@ -41,14 +41,12 @@ export default function RestDays() {
   };
 
   const decideAbsence = async (a, decision) => {
-    if (decision === 'refuse') {
-      const reason = prompt('Motif de refus (obligatoire) :');
-      if (!reason) return;
+    const reason = decision === 'refuse' ? prompt('Motif de refus (obligatoire) :') : '';
+    if (decision === 'refuse' && !reason) return;
+    try {
       await api('POST', `/rest-days/absences/${a.id}/decide`, { decision, rejectionReason: reason });
-    } else {
-      await api('POST', `/rest-days/absences/${a.id}/decide`, { decision });
-    }
-    setMsg('Décision enregistrée'); absences.reload();
+      setMsg('Décision enregistrée'); absences.reload();
+    } catch (e) { setMsg(e.message); if (e.status === 409) absences.reload(); }
   };
 
   return (

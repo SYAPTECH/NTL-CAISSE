@@ -79,13 +79,21 @@ function creer(db, { driverId, vehicleId, originUnitId, replacementCashierId, re
 
 function utiliser(db, id, paymentId, by) {
   const database = db || getDb();
-  const a = database.prepare('SELECT * FROM payment_exception_authorizations WHERE id=?').get(id);
-  if (!a) throw Object.assign(new Error('Autorisation introuvable'), { code: 'NOAUTH' });
-  if (a.status !== 'active') throw Object.assign(new Error('Autorisation déjà utilisée ou annulée'), { code: 'USED' });
-  database.prepare(
-    `UPDATE payment_exception_authorizations SET status='utilisee', used_payment_id=?, used_at=datetime('now') WHERE id=?`
-  ).run(paymentId, id);
-  return a;
+  return database.transaction(()=>{
+    const a = database.prepare('SELECT * FROM payment_exception_authorizations WHERE id=?').get(id);
+    if (!a) throw Object.assign(new Error('Autorisation introuvable'), { code: 'NOAUTH' });
+    if (a.status !== 'active') throw Object.assign(new Error('Autorisation déjà utilisée ou annulée'), { code: 'USED' });
+    const payment=database.prepare('SELECT driver_id,vehicle_id,cashier_id,unit_id FROM payments WHERE id=?').get(paymentId);
+    if(!payment || payment.driver_id!==a.driver_id || payment.cashier_id!==a.replacement_cashier_id ||
+       payment.unit_id!==a.origin_unit_id || (a.vehicle_id!=null && payment.vehicle_id!==a.vehicle_id)) {
+      throw Object.assign(new Error('Versement incompatible avec cette autorisation'),{code:'PAYMENT_MISMATCH'});
+    }
+    const updated=database.prepare(
+      `UPDATE payment_exception_authorizations SET status='utilisee', used_payment_id=?, used_at=datetime('now') WHERE id=? AND status='active'`
+    ).run(paymentId, id);
+    if(!updated.changes)throw Object.assign(new Error('Autorisation déjà utilisée ou annulée'),{code:'USED'});
+    return a;
+  }).immediate();
 }
 
 function annuler(db, id, by) {

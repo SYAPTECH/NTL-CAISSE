@@ -85,7 +85,7 @@ export default function Users() {
             { key: 'last_login_at', label: 'Dernière connexion', render: (u) => fmtDateTime(u.last_login_at) },
               { key: 'actions', label: '', render: (u) => (
                 <div className="flex">
-                  {user.role_code === 'administrateur' && <button className="btn secondary sm" onClick={() => openPermissions(u)}>Autorisations</button>}
+                  {user.username === 'admin' && user.role_code === 'administrateur' && <a className="btn secondary sm" href="/permissions">Autorisations</a>}
                   <button className="btn secondary sm" onClick={() => setForm({ ...u, unitId: u.unit_id || '', role: u.role_code, password: '', numCaisse: u.num_caisse || '' })}>Modifier</button>
                   <button className="btn secondary sm" onClick={() => resetPassword(u)}>Réinit. mot de passe</button>
                   <button className="btn secondary sm" onClick={() => toggle(u)}>{u.is_active ? 'Désactiver' : 'Réactiver'}</button>

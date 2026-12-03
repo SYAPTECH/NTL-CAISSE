@@ -1,0 +1,40 @@
+'use strict';
+const assert=require('node:assert/strict'),Database=require('better-sqlite3'),jwt=require('jsonwebtoken');
+const file=process.env.TEST_DB,base=process.env.TEST_BASE;
+if(!/^\/tmp\/ntl-affectations-fictif-[a-zA-Z0-9]+\/base\.db$/.test(file||'') || base!=='http://127.0.0.1:4464') throw Error('Fixture isolée requise');
+const db=new Database(file);assert(db.prepare('SELECT 1 FROM ntl_test_fictif_ne_jamais_restaurer_en_production').get());
+const user=n=>db.prepare('SELECT u.*,r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.username=?').get(n);
+const a=user('admin'),m1=user('resp1'),m2=user('resp2'),c=user('caissier1');
+const makeDriver=db.prepare("INSERT INTO drivers(matricule,last_name,first_name,unit_id,entry_date) VALUES(?,'Fictif','Test',?,'2020-01-01')");
+const makeVehicle=db.prepare("INSERT INTO vehicles(vehicle_identifier,registration,brand,model,unit_id) VALUES(?,?,'Test','Fictif',?)");
+const driver=(id)=>db.prepare('SELECT * FROM drivers WHERE id=?').get(id),vehicle=(id)=>db.prepare('SELECT * FROM vehicles WHERE id=?').get(id);
+const d1=driver(makeDriver.run('FA-D1',m1.unit_id).lastInsertRowid),d2=driver(makeDriver.run('FA-D2',m1.unit_id).lastInsertRowid),foreign=driver(makeDriver.run('FA-D3',m2.unit_id).lastInsertRowid);
+const v1=vehicle(makeVehicle.run('FA-V1','FA-REG1',m1.unit_id).lastInsertRowid),v3=vehicle(makeVehicle.run('FA-V3','FA-REG3',m1.unit_id).lastInsertRowid),v2=vehicle(makeVehicle.run('FA-V2','FA-REG2',m2.unit_id).lastInsertRowid);
+const ref=jwt.sign;const token=u=>ref({sub:u.id,av:u.auth_version},'cle-de-test-permissions');
+async function call(u,method,path,body){const r=await fetch(base+'/api/assignments'+path,{method,headers:{Authorization:'Bearer '+token(u),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json()};}
+(async()=>{
+ const cross=db.prepare("INSERT INTO vehicle_assignments(vehicle_id,driver_id,start_at,end_at,done_by,note) VALUES(?,?,'2020-01-01','2020-01-02',?,'HISTORIQUE-FICTIF')").run(v2.id,d1.id,a.id).lastInsertRowid;
+ for(const u of [m1,c]){const r=await call(u,'GET','/');assert.equal(r.status,200);assert(!r.data.some(x=>x.id===cross));}assert((await call(a,'GET','/')).data.some(x=>x.id===cross));
+ console.log('✓ Liste des affectations : données liées hors unité masquées ; vue globale administrateur conservée.');
+ let r=await call(m1,'POST','/',{vehicleId:String(v1.id),driverId:String(d1.id),note:'Origine fictive'});assert.equal(r.status,201,JSON.stringify(r.data));const old=r.data.id;
+ r=await call(m1,'POST','/',{vehicleId:String(v1.id),driverId:String(d1.id)});assert.equal(r.status,409);
+ r=await call(m1,'POST','/',{vehicleId:v1.id,driverId:d2.id,note:'Remplacement fictif'});assert.equal(r.status,201,JSON.stringify(r.data));const current=r.data.id;
+ assert.equal(db.prepare('SELECT vehicle_id FROM drivers WHERE id=?').get(d1.id).vehicle_id,null);
+ assert.equal(db.prepare('SELECT vehicle_id FROM drivers WHERE id=?').get(d2.id).vehicle_id,v1.id);
+ assert.equal(db.prepare('SELECT current_driver_id FROM vehicles WHERE id=?').get(v1.id).current_driver_id,d2.id);
+ const history=db.prepare('SELECT * FROM vehicle_assignments WHERE id=?').get(old);assert(history.end_at);assert.equal(history.note,'Origine fictive');assert.equal(history.done_by,m1.id);
+ console.log('✓ Remplacement : ancien chauffeur détaché, nouvelles fiches cohérentes, auteur et note historiques conservés ; doublon chaîne refusé.');
+ // Deux requêtes identiques ne créent pas deux affectations actives.
+ let results=await Promise.all([call(m1,'POST','/',{vehicleId:v3.id,driverId:d1.id}),call(m1,'POST','/',{vehicleId:v3.id,driverId:d1.id})]);assert.deepEqual(results.map(x=>x.status).sort(),[201,409]);
+ assert.equal(db.prepare('SELECT count(*) n FROM vehicle_assignments WHERE vehicle_id=? AND end_at IS NULL').get(v3.id).n,1);
+ r=await call(m1,'POST','/',{vehicleId:v1.id,driverId:d1.id});assert.equal(r.status,409);assert.equal(db.prepare('SELECT end_at FROM vehicle_assignments WHERE id=?').get(current).end_at,null);assert.equal(db.prepare('SELECT current_driver_id FROM vehicles WHERE id=?').get(v1.id).current_driver_id,d2.id);
+ console.log('✓ Créations simultanées : un succès, un conflit ; conflit chauffeur annule intégralement le remplacement.');
+ r=await call(m1,'POST',`/${current}/close`,{endAt:'2050-01-01 00:00:00',note:'Clôture fictive'});assert.equal(r.status,200,JSON.stringify(r.data));
+ assert.equal(db.prepare('SELECT current_driver_id FROM vehicles WHERE id=?').get(v1.id).current_driver_id,null);assert.equal(db.prepare('SELECT vehicle_id FROM drivers WHERE id=?').get(d2.id).vehicle_id,null);
+ assert.equal(db.prepare('SELECT vehicle_id FROM drivers WHERE id=?').get(d1.id).vehicle_id,v3.id);
+ assert.equal((await call(m1,'POST',`/${current}/close`,{endAt:'2050-01-02 00:00:00'})).status,409);
+ console.log('✓ Clôture atomique : fiches correspondantes détachées, affectation distincte intacte et répétition refusée.');
+ db.prepare('UPDATE users SET unit_id=NULL WHERE id=?').run(m2.id);db.prepare('UPDATE drivers SET unit_id=NULL WHERE id=?').run(foreign.id);db.prepare('UPDATE vehicles SET unit_id=NULL WHERE id=?').run(v2.id);
+ assert.equal((await call(m2,'POST','/',{vehicleId:v2.id,driverId:foreign.id})).status,403);
+ console.log('✓ Responsable sans unité : création refusée même si chauffeur et véhicule sont sans unité.');
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>db.close());

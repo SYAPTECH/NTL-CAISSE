@@ -39,8 +39,8 @@ jobs:
               -o "$RUNNER_TEMP/ntl-programme/scripts/$name"
           done
           cd "$RUNNER_TEMP/ntl-programme/scripts"
-          echo 'e76007890b0c4c47030db6a86c8227e325cb6c426b8e3d0e7a98df1e0ba5b174  github-private-backup-sync.js' | sha256sum -c
-          echo 'b29a403c02e6a7dd5aa82703c2cdfd227ba08cb406530ba631821f1114b83492  restore-from-github.js' | sha256sum -c
+          echo 'c0bcdf7312467c747c45a1a0be492b887eb1846326d47409d9823391f722c235  github-private-backup-sync.js' | sha256sum -c
+          echo '8b07565b2425f9384777c08a0e58d590c1bcdf4e8f28b2a7011a51da1fd728d6  restore-from-github.js' | sha256sum -c
       - name: Préparer SQLite
         run: npm install --prefix "$RUNNER_TEMP/ntl-private-deps" --no-audit --no-fund better-sqlite3@12.11.1 dotenv@18.0.10
       - name: Créer et vérifier la sauvegarde privée

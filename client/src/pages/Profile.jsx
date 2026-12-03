@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { useAuth } from '../App.jsx';
-import { api } from '../api.js';
+import { api, clearTokens } from '../api.js';
 import { Card } from '../components/ui.jsx';
 
 export default function Profile() {
@@ -12,7 +12,23 @@ export default function Profile() {
   });
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  const [passwords, setPasswords] = useState({ current: '', next: '', confirm: '' });
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
   const fileRef = useRef(null);
+
+  const changeAdminPassword = async (e) => {
+    e.preventDefault(); setPasswordError('');
+    if (passwords.next !== passwords.confirm) { setPasswordError('La confirmation ne correspond pas.'); return; }
+    setPasswordBusy(true);
+    try {
+      await api('POST', '/auth/admin-password', { currentPassword: passwords.current, newPassword: passwords.next, confirmPassword: passwords.confirm });
+      setPasswords({ current: '', next: '', confirm: '' });
+      clearTokens();
+      window.location.assign('/login');
+    } catch (err) { setPasswordError(err.message || 'Changement impossible.'); }
+    finally { setPasswordBusy(false); }
+  };
 
   const onFile = async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -91,10 +107,16 @@ export default function Profile() {
       </Card>
 
       <Card title="Sécurité du compte">
-        <p className="muted" style={{ fontSize: 14 }}>
-          Tout changement de mot de passe doit être <b>demandé à l'administrateur</b> (réinitialisation).
-          Si vous devez modifier votre mot de passe, contactez l'administrateur du système.
-        </p>
+        {user.username === 'admin' && user.role_code === 'administrateur' ? (
+          <form onSubmit={changeAdminPassword}>
+            <p className="muted">Le changement ferme toutes les sessions de ce compte sur tous les appareils. Vous devrez vous reconnecter.</p>
+            {passwordError && <div className="error-box" role="alert">{passwordError}</div>}
+            <label className="field"><span>Mot de passe actuel</span><input type="password" autoComplete="current-password" required value={passwords.current} onChange={e=>setPasswords({...passwords,current:e.target.value})} /></label>
+            <label className="field"><span>Nouveau mot de passe</span><input type="password" autoComplete="new-password" minLength={8} required value={passwords.next} onChange={e=>setPasswords({...passwords,next:e.target.value})} /></label>
+            <label className="field"><span>Confirmer le nouveau mot de passe</span><input type="password" autoComplete="new-password" minLength={8} required value={passwords.confirm} onChange={e=>setPasswords({...passwords,confirm:e.target.value})} /></label>
+            <button className="btn" disabled={passwordBusy} type="submit">{passwordBusy ? 'Enregistrement…' : 'Changer mon mot de passe'}</button>
+          </form>
+        ) : <p className="muted" style={{fontSize:14}}>Pour modifier votre mot de passe, contactez l'administrateur.</p>}
       </Card>
     </div>
   );

@@ -101,12 +101,16 @@ async function main(args = process.argv.slice(2), dependencies = {}) {
     db = getDb();
     // Les migrations créent des métadonnées et un montant initial. Toute autre
     // donnée, même sans utilisateur ou paiement, interdit le remplacement.
-    const migrationTables = new Set(['schema_migrations','roles','permissions','role_permissions','payment_amount_settings','payment_amount_history','sqlite_sequence']);
+    const migrationTables = new Set(['schema_migrations','roles','permissions','role_permissions','payment_amount_settings','payment_amount_history','permission_revision','sqlite_sequence']);
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x => x.name);
     const nonEmpty = tables.filter(t => !migrationTables.has(t)).some(t => db.prepare(`SELECT 1 FROM "${t.replace(/"/g, '""')}" LIMIT 1`).get());
     const otherAmounts = db.prepare("SELECT 1 FROM payment_amount_settings WHERE amount<>30000 OR COALESCE(updated_by,'')<>'migration' LIMIT 1").get() ||
       db.prepare("SELECT 1 FROM payment_amount_history WHERE new_amount<>30000 OR COALESCE(changed_by,'')<>'migration' LIMIT 1").get();
-    if (nonEmpty || otherAmounts) { console.log('[restore] Base existante non vide : aucune restauration.'); resetConnection(); return; }
+    // La migration 016 crée exactement (1,0). Tout autre état indique une
+    // activité réelle et interdit le remplacement, même sans utilisateur.
+    const revisions = tables.includes('permission_revision') ? db.prepare('SELECT id,version FROM permission_revision').all() : [];
+    const otherRevision = revisions.length > 1 || revisions.some(r => r.id !== 1 || r.version !== 0);
+    if (nonEmpty || otherAmounts || otherRevision) { console.log('[restore] Base existante non vide : aucune restauration.'); resetConnection(); return; }
   }
   const backup = await (dependencies.fetchBackup || fetchBackup)({ repo, branch, token });
   const dir = check ? os.tmpdir() : path.dirname(path.resolve(config.dbFile));

@@ -64,11 +64,11 @@ async function sync({ token, username, password, transport = request, validate =
   if (typeof access !== 'string' || !access) throw Error('Jeton de session NTL absent');
   const appHeaders = { Authorization: `Bearer ${access}` };
   // L'ancienne version peut supprimer toute sauvegarde locale pendant sa rotation.
-  // La nouvelle ne fait tourner que les copies régulières horodatées ; le signal
-  // explicite évite que la protection ancienne ne bloque durablement le cron.
+  // Les deux marqueurs suivants identifient les versions connues : rotation
+  // limitée aux copies régulières, ou absence de suppression automatique locale.
   const health = await transport(`${SOURCE}/api/health`, { maxBytes: 2 * 1024 * 1024 });
   checkStatus(health, [200], 'Vérification version sauvegarde');
-  const safeRotation = parseJson(health, 'Vérification version sauvegarde').backupRotation === 'regular-only-v1';
+  const safeRotation = ['regular-only-v1', 'no-auto-delete-v2'].includes(parseJson(health, 'Vérification version sauvegarde').backupRotation);
   const existingBackups = await transport(`${SOURCE}/api/backups`, { headers: appHeaders, maxBytes: 2 * 1024 * 1024 });
   checkStatus(existingBackups, [200], 'Inventaire sauvegardes');
   const localList = parseJson(existingBackups, 'Inventaire sauvegardes');

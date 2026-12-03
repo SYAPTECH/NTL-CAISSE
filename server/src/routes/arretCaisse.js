@@ -27,7 +27,7 @@ function verifierAcces(req, sessionId, db) {
   ).get(sessionId);
   if (!s) return { ok: false, status: 404, error: 'Session introuvable' };
   if (p.global) return { ok: true, session: s };
-  if (req.user.role_code === 'caissier' && (s.cashier_id === req.user.id || s.register_cashier_id === req.user.id)) return { ok: true, session: s };
+  if (req.user.role_code === 'caissier') return s.register_cashier_id === req.user.id ? { ok: true, session: s } : { ok: false, status: 403, error: 'Accès refusé' };
   if (p.unitId != null) {
     const registerUnit = db.prepare(
       `SELECT u.unit_id FROM cash_registers cr JOIN users u ON u.id=cr.cashier_id WHERE cr.id=(
@@ -44,7 +44,9 @@ router.get('/:id', async (req, res) => {
   const db = getDb();
   const acc = verifierAcces(req, req.params.id, db);
   if (!acc.ok) return res.status(acc.status).json({ error: acc.error });
-  const data = arretCaisse.preparer(db, req.params.id);
+  let data;
+  try { data = arretCaisse.preparer(db, req.params.id); }
+  catch(e) { if(e.code==='ARRET_CONFLICT')return res.status(409).json({error:e.message}); throw e; }
   if (!data) return res.status(404).json({ error: 'Données introuvables' });
   res.json({ arret: data });
 });
@@ -54,7 +56,9 @@ router.get('/:id/pdf', async (req, res) => {
   const db = getDb();
   const acc = verifierAcces(req, req.params.id, db);
   if (!acc.ok) return res.status(acc.status).json({ error: acc.error });
-  const data = arretCaisse.preparer(db, req.params.id);
+  let data;
+  try { data = arretCaisse.preparer(db, req.params.id); }
+  catch(e) { if(e.code==='ARRET_CONFLICT')return res.status(409).json({error:e.message}); throw e; }
   if (!data) return res.status(404).json({ error: 'Données introuvables' });
   const { arretCaissePdf } = require('../services/pdf');
   const doc = arretCaissePdf(data);
@@ -69,7 +73,9 @@ router.get('/:id/xlsx', async (req, res) => {
   const db = getDb();
   const acc = verifierAcces(req, req.params.id, db);
   if (!acc.ok) return res.status(acc.status).json({ error: acc.error });
-  const data = arretCaisse.preparer(db, req.params.id);
+  let data;
+  try { data = arretCaisse.preparer(db, req.params.id); }
+  catch(e) { if(e.code==='ARRET_CONFLICT')return res.status(409).json({error:e.message}); throw e; }
   if (!data) return res.status(404).json({ error: 'Données introuvables' });
   const { arretCaisseExcel, workbookBuffer } = require('../services/excel');
   const wb = await arretCaisseExcel(data);

@@ -104,10 +104,55 @@ router.post('/change-password', authenticate, (req, res) => {
     return res.status(400).json({ error: 'Mot de passe actuel incorrect' });
   }
   const hash = bcrypt.hashSync(newPassword, 10);
-  db.prepare(`UPDATE users SET password_hash=?, must_change_password=0, recovery_password_change_required=0, updated_at=datetime('now') WHERE id=?`)
-    .run(hash, req.user.id);
-  audit(req.user, 'changement_mot_de_passe', 'user', req.user.id);
-  res.json({ ok: true });
+  try {
+    db.transaction(() => {
+      const current = db.prepare('SELECT password_hash,auth_version FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL').get(req.user.id);
+      if (!current || current.password_hash !== req.user.password_hash || current.auth_version !== req.user.auth_version) {
+        throw Object.assign(new Error('La session ou le mot de passe a changé ; reconnectez-vous'), { code: 'AUTH_CHANGED' });
+      }
+      db.prepare(`UPDATE users SET password_hash=?, must_change_password=0, recovery_password_change_required=0, updated_at=datetime('now') WHERE id=?`).run(hash, req.user.id);
+      require('../services/sessionRevocation').revokeSessions(db, req.user.id);
+      audit(req.user, 'changement_mot_de_passe', 'user', req.user.id);
+    }).immediate();
+  } catch (e) {
+    if (e.code === 'AUTH_CHANGED') return res.status(409).json({error:e.message});
+    throw e;
+  }
+  res.json({ ok: true, reconnectRequired: true });
+});
+
+// Fonction réservée au compte admin existant ; aucun compte n'est créé ou remplacé.
+const adminPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 5, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Trop de tentatives, réessayez plus tard.' },
+});
+router.post('/admin-password', authenticate, adminPasswordLimiter, (req, res) => {
+  if (req.user.username !== 'admin' || req.user.role_code !== 'administrateur') {
+    return res.status(403).json({ error: 'Réservé au compte administrateur principal' });
+  }
+  const { currentPassword, newPassword, confirmPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || typeof confirmPassword !== 'string' ||
+      newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > 72) {
+    return res.status(400).json({ error: 'Mot de passe invalide (8 caractères minimum, 72 octets maximum)' });
+  }
+  if (newPassword !== confirmPassword) return res.status(400).json({ error: 'La confirmation ne correspond pas' });
+  if (!bcrypt.compareSync(currentPassword, req.user.password_hash)) return res.status(400).json({ error: 'Mot de passe actuel incorrect' });
+  if (bcrypt.compareSync(newPassword, req.user.password_hash)) return res.status(400).json({ error: 'Choisissez un mot de passe différent' });
+  const hash = bcrypt.hashSync(newPassword, 10), db = getDb();
+  try { db.transaction(() => {
+    // Contrôle à nouveau dans la transaction si le mot de passe a changé entre-temps.
+    const current = db.prepare('SELECT password_hash,auth_version FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL').get(req.user.id);
+    if (!current || current.password_hash !== req.user.password_hash || current.auth_version !== req.user.auth_version) {
+      throw Object.assign(new Error('La session ou le mot de passe a changé ; reconnectez-vous'), { code: 'AUTH_CHANGED' });
+    }
+    db.prepare("UPDATE users SET password_hash=?,must_change_password=0,recovery_password_change_required=0,auth_version=auth_version+1,updated_at=datetime('now') WHERE id=?").run(hash, req.user.id);
+    db.prepare('UPDATE refresh_tokens SET revoked=1 WHERE user_id=?').run(req.user.id);
+    audit(req.user, 'changement_mot_de_passe_admin', 'user', req.user.id);
+  }).immediate(); } catch (e) {
+    if (e.code === 'AUTH_CHANGED') return res.status(409).json({ error: e.message });
+    throw e;
+  }
+  return res.json({ ok: true, reconnectRequired: true });
 });
 
 module.exports = router;

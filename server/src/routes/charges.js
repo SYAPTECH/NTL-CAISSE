@@ -15,6 +15,20 @@ const charges = require('../services/charges');
 const router = express.Router();
 router.use(authenticate);
 router.use(require('../middleware/auth').blockReadOnly);
+// Ne jamais transformer l'absence d'unité en filtre vide (accès global).
+router.use((req,res,next)=>{
+  const p=scopeProfile(req.user);
+  if(!p.global && p.unitId==null) return res.status(403).json({error:'Périmètre des charges non défini'});
+  next();
+});
+function scopedFilters(req) {
+  const opts={...req.query},p=scopeProfile(req.user);
+  // Les versements exceptionnels d'un caissier peuvent appartenir à une
+  // autre unité : pour lui, la caisse est la contrainte de confidentialité.
+  if(req.user.role_code==='caissier')opts.cashierId=req.user.id;
+  else if(!p.global)opts.unitId=p.unitId;
+  return opts;
+}
 
 // Catégories disponibles (liste déroulante).
 router.get('/categories', (req, res) => {
@@ -24,23 +38,13 @@ router.get('/categories', (req, res) => {
 // Agrégats (dashboard) : totaux par catégorie, par unité, grand total.
 router.get('/agreges', (req, res) => {
   const db = getDb();
-  const p = scopeProfile(req.user);
-  const opts = { ...req.query };
-  if (!p.global && p.unitId != null) opts.unitId = p.unitId;
-  res.json(charges.agreges(db, opts));
+  res.json(charges.agreges(db, scopedFilters(req)));
 });
 
 // Liste des charges avec filtres (isolement par unité).
 router.get('/', (req, res) => {
   const db = getDb();
-  const p = scopeProfile(req.user);
-  const opts = { ...req.query };
-  if (!p.global && p.unitId != null) opts.unitId = p.unitId;
-  // Caissier : limite à sa caisse.
-  if (req.user.role_code === 'caissier' && req.user.unit_id != null) {
-    opts.unitId = req.user.unit_id;
-  }
-  res.json({ charges: charges.lister(db, opts) });
+  res.json({ charges: charges.lister(db, scopedFilters(req)) });
 });
 
 // Charges d'un versement donné.
@@ -50,11 +54,12 @@ router.get('/par-versement/:paymentId', (req, res) => {
   const pay = db.prepare('SELECT * FROM payments WHERE id=?').get(req.params.paymentId);
   if (!pay) return res.status(404).json({ error: 'Versement introuvable' });
   // Isolement : un responsable/caissier ne peut voir que sa propre unité.
-  if (!p.global) {
+  if (!p.global && req.user.role_code !== 'caissier') {
     if (p.unitId == null || Number(pay.unit_id) !== p.unitId) {
       return res.status(403).json({ error: 'Accès refusé' });
     }
   }
+  if (req.user.role_code === 'caissier' && pay.cashier_id !== req.user.id) return res.status(403).json({error:'Versement hors de votre caisse'});
   res.json({ charges: charges.parVersement(db, req.params.paymentId), total: charges.totalVersement(db, req.params.paymentId) });
 });
 
@@ -69,7 +74,7 @@ router.post('/', requireRole('caissier', 'administrateur', 'direction', 'financi
   const pay = db.prepare('SELECT * FROM payments WHERE id=?').get(paymentId);
   if (!pay) return res.status(404).json({ error: 'Versement introuvable' });
   // Isolement : le versement doit être dans le périmètre de l'utilisateur.
-  if (!p.global) {
+  if (!p.global && req.user.role_code !== 'caissier') {
     if (p.unitId == null || Number(pay.unit_id) !== p.unitId) {
       return res.status(403).json({ error: 'Accès refusé — versement hors de votre périmètre' });
     }
@@ -96,7 +101,7 @@ router.delete('/:id', requireRole('caissier', 'administrateur', 'direction', 'fi
      JOIN payments pay ON pay.id = ch.payment_id WHERE ch.id=?`
   ).get(req.params.id);
   if (!ch) return res.status(404).json({ error: 'Charge introuvable' });
-  if (!p.global) {
+  if (!p.global && req.user.role_code !== 'caissier') {
     if (p.unitId == null || Number(ch.unit_id) !== p.unitId) {
       return res.status(403).json({ error: 'Accès refusé' });
     }
@@ -115,15 +120,7 @@ router.delete('/:id', requireRole('caissier', 'administrateur', 'direction', 'fi
 
 // ---------------------------------------------------------------- Exports PDF / Excel des charges
 // Filtres : vehicleId, matricule, chauffeur, unitId, categorie, periode (from/to).
-function buildFilters(req) {
-  const opts = { ...req.query };
-  const p = scopeProfile(req.user);
-  if (!p.global && p.unitId != null) opts.unitId = p.unitId;
-  if (req.user.role_code === 'caissier' && req.user.unit_id != null) {
-    opts.unitId = req.user.unit_id;
-  }
-  return opts;
-}
+function buildFilters(req) { return scopedFilters(req); }
 
 // Export Excel des charges (filtres).
 router.get('/export/xlsx', async (req, res) => {

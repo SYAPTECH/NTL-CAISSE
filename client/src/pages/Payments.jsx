@@ -19,9 +19,15 @@ export default function Payments() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const saveLock = React.useRef(false);
+  const submissionRef = React.useRef(null);
   const [detail, setDetail] = useState(null);
   const [msg, setMsg] = useState('');
   const [reject, setReject] = useState(null);
+  const [correction, setCorrection] = useState(null);
+  const [correctionBusy, setCorrectionBusy] = useState(false);
+  const [correctionError, setCorrectionError] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [drivers, setDrivers] = useState([]);
   const [vehicles, setVehicles] = useState([]);
@@ -46,6 +52,7 @@ export default function Payments() {
   React.useEffect(() => { load(); }, [filters.date, filters.status, filters.unitId]);
 
   const save = async () => {
+    if (saveLock.current) return;
     if (!form.driverId || Number.isNaN(Number(form.driverId))) {
       setMsg('Veuillez sélectionner un chauffeur dans les suggestions (ou saisir son matricule puis le choisir)');
       return;
@@ -64,6 +71,8 @@ export default function Payments() {
       transactionRef: form.reference,
       note: form.note,
     };
+    saveLock.current = true;
+    setSaving(true);
     try {
       if (form.isOffline) {
         if (!isCashier) throw new Error('La saisie hors ligne est réservée aux caissiers');
@@ -80,12 +89,26 @@ export default function Payments() {
         setMsg("Versement saisi hors ligne (ref " + ref + ") — synchronisation au retour d'Internet");
         setForm(null);
       } else {
-        await api('POST', '/payments', body);
-        setMsg('Versement enregistre — 1ere validation necessaire');
+        if (!submissionRef.current) {
+          if (!globalThis.crypto?.getRandomValues) throw new Error('Référence sécurisée indisponible : enregistrement interrompu');
+          const bytes = new Uint8Array(16); globalThis.crypto.getRandomValues(bytes);
+          submissionRef.current = 'ONL-' + Array.from(bytes, x => x.toString(16).padStart(2, '0')).join('');
+        }
+        const result = await api('POST', '/payments', { ...body, clientRef: submissionRef.current });
+        setMsg(result.alreadyRecorded ? 'Versement déjà enregistré et confirmé par le serveur' : 'Versement enregistré — 1ère validation nécessaire');
+        submissionRef.current = null;
         setForm(null);
       }
       if (!form.isOffline) load();
-    } catch (e) { setMsg(e.message); }
+    } catch (e) { setMsg(e.message + (submissionRef.current ? ' — en cas de doute, vérifiez l’historique avant de fermer ce formulaire.' : '')); }
+    finally { saveLock.current = false; setSaving(false); }
+  };
+
+  const closeForm = () => {
+    if (saveLock.current) return;
+    if (submissionRef.current && !window.confirm('L’enregistrement pourrait avoir été reçu par le serveur. Vérifiez l’historique avant de créer un nouveau versement. Fermer quand même ?')) return;
+    submissionRef.current = null;
+    setForm(null);
   };
 
   // Les erreurs de synchronisation restent visibles et la file est conservée.
@@ -119,13 +142,25 @@ export default function Payments() {
   };
 
   const correct = async (p) => {
-    const amount = prompt('Nouveau montant (FCFA) :', p.amount);
-    if (!amount || Number(amount) <= 0) return;
-    const note = prompt('Commentaire de correction (facultatif) :', '') || '';
     try {
-      await api('PUT', `/payments/${p.id}/correct`, { amount: Number(amount), note });
-      setMsg('Correction enregistrée — le versement repassera en double validation'); setDetail(null); load();
-    } catch (e) { setMsg(e.message); }
+      const current = await api('GET', `/payments/${p.id}`);
+      setCorrectionError(''); setCorrection({ payment:current, amount:String(current.amount), actualCollected:'', adjustmentKind:'', adjustmentReason:'', note:current.note || '' });
+    } catch(e) {setMsg(e.message);}
+  };
+  const saveCorrection = async () => {
+    if (correctionBusy) return;
+    setCorrectionError('');
+    if (correction.actualCollected.trim()==='' || !correction.adjustmentKind) { setCorrectionError('Indiquez le montant réellement encaissé et la nature de l’ajustement.'); return; }
+    setCorrectionBusy(true);
+    try {
+      const r=await api('PUT', `/payments/${correction.payment.id}/correct`, {
+        amount:correction.amount, actualCollected:correction.actualCollected, adjustmentKind:correction.adjustmentKind,
+        adjustmentReason:correction.adjustmentReason, note:correction.note,
+      });
+      setMsg(`Correction enregistrée ; montant encaissé ${fmtMoney(r.actualCollected)}, ajustement ${fmtMoney(r.adjustment)}. Double validation à reprendre.`);
+      setCorrection(null);setDetail(null);load();
+    } catch(e) { setCorrectionError(e.message); }
+    finally {setCorrectionBusy(false);}
   };
 
   const download = async (type) => {
@@ -206,10 +241,10 @@ export default function Payments() {
               { key: 'status', label: 'Statut', render: (p) => <Badge status={p.status} /> },
               { key: 'actions', label: '', render: (p) => (
                 <div className="flex">
-                  <button className="btn secondary sm" onClick={() => setDetail(p)}>Détail</button>
+                  <button className="btn secondary sm" onClick={async () => { try { setDetail(await api('GET', `/payments/${p.id}`)); } catch(e) { setMsg(e.message); } }}>Détail</button>
                   {isCashier && user.permissions?.['payments.create'] !== false && p.status === 'enregistre' && <button className="btn success sm" onClick={() => validate(p, 'caissier')}>Valider caisse</button>}
                   {isFinance && user.permissions?.['payments.financial_validation'] !== false && p.status === 'en_attente_validation' && <button className="btn success sm" onClick={() => validate(p, 'finance')}>Valider définitif</button>}
-                  {isFinance && user.permissions?.['payments.financial_validation'] !== false && (p.status === 'enregistre' || p.status === 'valide_caissier') && <button className="btn danger sm" onClick={() => setReject(p)}>Rejeter</button>}
+                  {isFinance && user.permissions?.['payments.financial_validation'] !== false && (p.status === 'enregistre' || p.status === 'valide_caissier' || p.status === 'en_attente_validation') && <button className="btn danger sm" onClick={() => setReject(p)}>Rejeter</button>}
                   {isCashier && user.permissions?.['payments.update'] !== false && p.status === 'rejete' && <button className="btn secondary sm" onClick={() => correct(p)}>Corriger</button>}
                 </div>
               ) },
@@ -219,8 +254,8 @@ export default function Payments() {
       </Card>
 
       {form && (
-        <Modal title="Enregistrer un versement" onClose={() => setForm(null)}
-          footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Enregistrer</button></>}>
+        <Modal title="Enregistrer un versement" onClose={closeForm}
+          footer={<><button className="btn secondary" disabled={saving} onClick={closeForm}>Annuler</button><button className="btn" disabled={saving} onClick={save}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button></>}>
           <p className="muted">Avant validation financière, le versement n'est pas comptabilisé définitivement. La double validation est obligatoire.</p>
           <Field label="Chauffeur (taper matricule ou nom, suggestions automatiques)">
             <Autocomplete
@@ -277,7 +312,8 @@ export default function Payments() {
             <div><b>Date :</b> {fmtDateTime(detail.payment_date)}</div>
             <div><b>Chauffeur :</b> {detail.driver_matricule} {detail.driver_last_name} {detail.driver_first_name}</div>
             <div><b>Véhicule :</b> {detail.vehicle_registration || '—'}</div>
-            <div><b>Montant :</b> {fmtMoney(detail.amount)}</div>
+            <div><b>Montant déclaré :</b> {fmtMoney(detail.amount)}</div>
+            <div><b>Total des mouvements enregistrés :</b> {(detail.cashMovements || []).length ? fmtMoney(detail.cashMovements.reduce((sum,m)=>sum+Number(m.amount),0)) : 'À vérifier'}</div>
             <div><b>Méthode de versement :</b> {fmtMethod(detail.payment_method)}</div>
             <div><b>Référence :</b> {detail.transaction_ref || '—'}</div>
             <div><b>Statut :</b> <Badge status={detail.status} /></div>
@@ -292,6 +328,24 @@ export default function Payments() {
             { key: 'at', label: 'Le', render: (v) => fmtDateTime(v.validated_at) },
             { key: 'note', label: 'Commentaire' },
           ]} />
+        </Modal>
+      )}
+
+      {correction && (
+        <Modal title={`Corriger ${correction.payment.receipt_number}`} onClose={() => { if(!correctionBusy)setCorrection(null); }}
+          footer={<><button className="btn secondary" disabled={correctionBusy} onClick={() => setCorrection(null)}>Annuler</button><button className="btn" disabled={correctionBusy} onClick={saveCorrection}>Enregistrer la correction</button></>}>
+          <p className="muted">Saisissez le montant déclaré corrigé et, séparément, le montant total réellement encaissé après la correction. Aucun mouvement antérieur ne sera effacé. La caisse doit être ouverte.</p>
+          {correctionError && <div className="error-box" role="alert">{correctionError}</div>}
+          <p>Montant des mouvements déjà enregistrés : <b>{fmtMoney((correction.payment.cashMovements || []).reduce((sum,m)=>sum+Number(m.amount),0))}</b> ({fmtMethod(correction.payment.payment_method)}). Ce total est enregistré, pas une preuve de l’argent réellement reçu.</p>
+          <Field label="Montant déclaré corrigé (FCFA)"><input type="number" min="0.01" step="0.01" value={correction.amount} onChange={e=>setCorrection({...correction,amount:e.target.value})} /></Field>
+          <Field label="Montant total réellement encaissé (FCFA)"><input type="number" min="0" step="0.01" value={correction.actualCollected} onChange={e=>setCorrection({...correction,actualCollected:e.target.value})} placeholder="À confirmer" /></Field>
+          <Field label="Nature de l’ajustement">
+            <select value={correction.adjustmentKind} onChange={e=>setCorrection({...correction,adjustmentKind:e.target.value})}>
+              <option value="">Choisir…</option><option value="aucun">Aucun changement de caisse</option><option value="correction_saisie">Correction d’une erreur de saisie</option><option value="encaissement">Encaissement complémentaire réel</option><option value="remboursement">Remboursement réel</option>
+            </select>
+          </Field>
+          <Field label="Motif de l’ajustement (obligatoire si changement de caisse)"><textarea rows={2} value={correction.adjustmentReason} onChange={e=>setCorrection({...correction,adjustmentReason:e.target.value})} /></Field>
+          <Field label="Commentaire du versement (facultatif)"><input value={correction.note} onChange={e=>setCorrection({...correction,note:e.target.value})} /></Field>
         </Modal>
       )}
 

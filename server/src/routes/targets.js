@@ -1,7 +1,7 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
-const { scopeClause } = require('../services/scoping');
+const { scopeClause, inScope } = require('../services/scoping');
 const { audit, generateDailyCollections, resolveDailyTarget } = require('../services/businessRules');
 
 const router = express.Router();
@@ -18,7 +18,8 @@ router.get('/', (req, res) => {
   // Isolement : les objectifs hors unité (chauffeur/véhicule d'une autre unité)
   // ne sont pas visibles par un responsable d'unité / un caissier.
   const scope = scopeClause(req.user, 'd');
-  if (scope.clause) {
+  if (scope.clause === '1=0') where.push('1=0');
+  else if (scope.clause) {
     where.push(`(t.scope_type = 'global' OR d.unit_id = ? OR v.unit_id = ?)`);
     args.push(...scope.args, ...scope.args);
   }
@@ -30,8 +31,8 @@ router.get('/', (req, res) => {
             v.registration AS vehicle_registration
      FROM daily_targets t
      LEFT JOIN users u ON u.id = t.created_by
-     LEFT JOIN drivers d ON d.id = t.scope_id
-     LEFT JOIN vehicles v ON v.id = t.scope_id
+     LEFT JOIN drivers d ON t.scope_type = 'driver' AND d.id = t.scope_id
+     LEFT JOIN vehicles v ON t.scope_type = 'vehicle' AND v.id = t.scope_id
      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
      ORDER BY t.effective_date DESC, t.id DESC`
   ).all(...args);
@@ -71,6 +72,7 @@ router.get('/resolve/:driverId', (req, res) => {
   const db = getDb();
   const driver = db.prepare('SELECT * FROM drivers WHERE id=?').get(req.params.driverId);
   if (!driver) return res.status(404).json({ error: 'Chauffeur introuvable' });
+  if (!inScope(req.user,driver)) return res.status(403).json({error:'Chauffeur hors de votre unité'});
   const date = req.query.date || new Date().toISOString().slice(0, 10);
   const resolved = resolveDailyTarget(db, driver.id, driver.vehicle_id, date);
   res.json({ driverId: driver.id, date, amount: resolved.amount, source: resolved.source });

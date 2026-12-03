@@ -92,30 +92,11 @@ async function deleteGithubBackup(name, sha) {
  *   3. rotation : nettoyage des fichiers les plus anciens sur GitHub (BACKUP_RETENTION).
  */
 async function runBackupWithSync(db) {
-  // La nouvelle sauvegarde est envoyée par le workflow privé vérifié. Ne
-  // jamais laisser l'ancien synchroniseur viser la branche « main » du dépôt
-  // public lorsque BACKUP_BRANCH configure la restauration privée.
-  if (process.env.BACKUP_REPO) {
-    throw new Error('Ancienne synchronisation désactivée : utiliser la sauvegarde privée automatique');
-  }
-  if (!GITHUB_TOKEN) {
-    // Pas de token : sauvegarde locale uniquement (comportement d'origine).
-    const { dbBackup } = createBackup(db);
-    return { file: dbBackup, github: null, skipped: 'GITHUB_TOKEN non défini' };
-  }
-  const { dbBackup, stamp } = createBackup(db);
-  const result = await pushFile(dbBackup, `backup: ${stamp}`);
-  let rotated = 0;
-  if (result.ok) {
-    const remotes = await listGithubBackups();
-    remotes.sort((a, b) => a.name.localeCompare(b.name));
-    const excess = remotes.length - BACKUP_RETENTION;
-    for (let i = 0; i < excess; i++) {
-      const ok = await deleteGithubBackup(remotes[i].name, remotes[i].sha);
-      if (ok) rotated++;
-    }
-  }
-  return { file: dbBackup, github: result.ok ? { path: result.path, sha: result.sha, rotated } : result };
+  // L'ancien mécanisme pouvait publier dans le dépôt de code ou supprimer des
+  // sauvegardes. La présence ou l'absence d'une variable ne peut pas le rendre sûr.
+  // La sauvegarde privée vérifiée utilise un workflow distinct ; ce chemin
+  // historique ne doit jamais être pris pour une sauvegarde indépendante.
+  throw new Error('Synchronisation historique désactivée : utiliser le workflow privé vérifié');
 }
 
 module.exports = { runBackupWithSync, BACKUP_BRANCH };

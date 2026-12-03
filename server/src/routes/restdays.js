@@ -1,7 +1,8 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate, requireRole } = require('../middleware/auth');
-const { scopeClause } = require('../services/scoping');
+const { scopeClause, inScope } = require('../services/scoping');
+const { guard } = require('../services/userPermissions');
 const { audit } = require('../services/businessRules');
 const { alertRestRequest } = require('../services/alerts');
 const { generateDailyCollections } = require('../services/businessRules');
@@ -9,6 +10,9 @@ const { generateDailyCollections } = require('../services/businessRules');
 const router = express.Router();
 router.use(authenticate);
 router.use(require('../middleware/auth').blockReadOnly);
+// Les repos et absences contiennent des informations sur les chauffeurs.
+// Les anciennes gardes par fonction restent actives pour les écritures.
+router.use((req,res,next) => guard(req.method === 'GET' ? 'drivers.view' : 'drivers.update')(req,res,next));
 
 // ---------------------------------------------------------------- jours de repos
 // Liste (passés + à venir) avec filtres
@@ -45,7 +49,7 @@ router.post('/rest-days', requireRole('administrateur', 'direction', 'responsabl
   const db = getDb();
   const driver = db.prepare('SELECT * FROM drivers WHERE id=?').get(driverId);
   if (!driver) return res.status(404).json({ error: 'Chauffeur introuvable' });
-  if (req.user.role_code === 'responsable_unite' && driver.unit_id !== req.user.unit_id) {
+  if (!inScope(req.user, driver)) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
   const status = kind === 'demande' ? 'en_attente' : 'prevu';
@@ -83,16 +87,23 @@ router.post('/rest-days/:id/decide', requireRole('administrateur', 'direction', 
     `SELECT r.*, d.unit_id AS driver_unit_id FROM driver_rest_days r JOIN drivers d ON d.id=r.driver_id WHERE r.id=?`
   ).get(req.params.id);
   if (!r) return res.status(404).json({ error: 'Repos introuvable' });
-  if (req.user.role_code === 'responsable_unite' && r.driver_unit_id !== req.user.unit_id) {
+  if (!inScope(req.user, { unit_id: r.driver_unit_id })) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
-  db.prepare(
-    `UPDATE driver_rest_days SET status=?, kind=?, approved_by=?, approved_at=datetime('now'), justification=?
-     WHERE id=?`
-  ).run(decision, decision, req.user.id, justification || null, r.id);
-  audit(req.user, 'decision_repos', 'driver_rest_day', r.id, { decision, justification });
-  // Recalcul des échéances : jours de repos approuvés ne génèrent pas d'alerte de retard.
-  generateDailyCollections(db, r.rest_date);
+  const decided = db.transaction(() => {
+    // Une décision concurrente ne doit pas écraser la première.
+    const result = db.prepare(
+      `UPDATE driver_rest_days SET status=?, kind=?, approved_by=?, approved_at=datetime('now'), justification=?
+       WHERE id=? AND status IN ('en_attente','prevu') AND rest_date=?
+       AND EXISTS (SELECT 1 FROM drivers d WHERE d.id=driver_rest_days.driver_id AND d.unit_id IS ?)`
+    ).run(decision, decision, req.user.id, justification || null, r.id, r.rest_date, r.driver_unit_id);
+    if (!result.changes) return false;
+    audit(req.user, 'decision_repos', 'driver_rest_day', r.id, { decision, justification });
+    // La décision et le recalcul sont indivisibles.
+    generateDailyCollections(db, r.rest_date);
+    return true;
+  }).immediate();
+  if (!decided) return res.status(409).json({error:'Ce repos a déjà été traité ou modifié. Actualisez la liste.'});
   res.json({ ok: true });
 });
 
@@ -105,7 +116,7 @@ router.put('/rest-days/:id', requireRole('administrateur', 'direction', 'respons
     `SELECT r.*, d.unit_id AS driver_unit_id FROM driver_rest_days r JOIN drivers d ON d.id=r.driver_id WHERE r.id=?`
   ).get(req.params.id);
   if (!r) return res.status(404).json({ error: 'Repos introuvable' });
-  if (req.user.role_code === 'responsable_unite' && r.driver_unit_id !== req.user.unit_id) {
+  if (!inScope(req.user, { unit_id: r.driver_unit_id })) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
   db.prepare(`UPDATE driver_rest_days SET rest_date=?, kind='modifie', status='modifie', justification=? WHERE id=?`)
@@ -120,6 +131,8 @@ router.get('/absences', (req, res) => {
   const { driverId, status } = req.query;
   const where = [];
   const args = [];
+  const scope = scopeClause(req.user, 'd');
+  if (scope.clause) { where.push(scope.clause); args.push(...scope.args); }
   if (driverId) { where.push('a.driver_id = ?'); args.push(driverId); }
   if (status) { where.push('a.status = ?'); args.push(status); }
   const rows = db.prepare(
@@ -140,7 +153,7 @@ router.post('/absences', requireRole('administrateur', 'direction', 'responsable
   const db = getDb();
   const driver = db.prepare('SELECT * FROM drivers WHERE id=?').get(driverId);
   if (!driver) return res.status(404).json({ error: 'Chauffeur introuvable' });
-  if (req.user.role_code === 'responsable_unite' && driver.unit_id !== req.user.unit_id) {
+  if (!inScope(req.user, driver)) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
   try {
@@ -163,13 +176,20 @@ router.post('/absences/:id/decide', requireRole('administrateur', 'direction', '
     `SELECT a.*, d.unit_id AS driver_unit_id FROM absence_requests a JOIN drivers d ON d.id=a.driver_id WHERE a.id=?`
   ).get(req.params.id);
   if (!a) return res.status(404).json({ error: 'Demande introuvable' });
-  if (req.user.role_code === 'responsable_unite' && a.driver_unit_id !== req.user.unit_id) {
+  if (!inScope(req.user, { unit_id: a.driver_unit_id })) {
     return res.status(403).json({ error: 'Vous ne pouvez gérer que votre propre unité' });
   }
-  db.prepare(
-    `UPDATE absence_requests SET status=?, handled_by=?, handled_at=datetime('now'), rejection_reason=? WHERE id=?`
-  ).run(decision, req.user.id, rejectionReason || null, a.id);
-  audit(req.user, 'decision_absence', 'absence_request', a.id, { decision });
+  const decided = db.transaction(() => {
+    const result = db.prepare(
+      `UPDATE absence_requests SET status=?, handled_by=?, handled_at=datetime('now'), rejection_reason=?
+       WHERE id=? AND status='en_attente'
+       AND EXISTS (SELECT 1 FROM drivers d WHERE d.id=absence_requests.driver_id AND d.unit_id IS ?)`
+    ).run(decision, req.user.id, rejectionReason || null, a.id, a.driver_unit_id);
+    if (!result.changes) return false;
+    audit(req.user, 'decision_absence', 'absence_request', a.id, { decision });
+    return true;
+  }).immediate();
+  if (!decided) return res.status(409).json({error:'Cette absence a déjà été traitée ou modifiée. Actualisez la liste.'});
   res.json({ ok: true });
 });
 

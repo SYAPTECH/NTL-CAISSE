@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { api, fmtMoney, fmtDateTime } from '../api.js';
+import { api, apiDownload, fmtMoney, fmtDateTime } from '../api.js';
 import { Card, Table, Badge } from '../components/ui.jsx';
 import { useAuth } from '../App.jsx';
 
@@ -20,7 +20,9 @@ export default function ArretCaisse() {
 
   React.useEffect(() => {
     if (!selected) { setArret(null); return; }
-    api('GET', `/arret-caisse/${selected}`).then((d) => setArret(d.arret)).catch((e) => setMsg(e.message));
+    let active=true; setArret(null); setMsg('');
+    api('GET', `/arret-caisse/${selected}`).then((d) => {if(active)setArret(d.arret);}).catch((e) => {if(active)setMsg(e.message);});
+    return () => {active=false;};
   }, [selected]);
 
   return (
@@ -30,8 +32,8 @@ export default function ArretCaisse() {
         <div className="flex">
           {arret && (
             <>
-              <a className="btn sm" href={`/api/arret-caisse/${selected}/pdf`} target="_blank" rel="noreferrer">PDF</a>
-              <a className="btn sm" href={`/api/arret-caisse/${selected}/xlsx`} target="_blank" rel="noreferrer">Excel</a>
+              <button className="btn sm" onClick={() => apiDownload(`/arret-caisse/${selected}/pdf`, `arret-caisse-${selected}.pdf`).catch(e=>setMsg(e.message))}>PDF</button>
+              <button className="btn sm" onClick={() => apiDownload(`/arret-caisse/${selected}/xlsx`, `arret-caisse-${selected}.xlsx`).catch(e=>setMsg(e.message))}>Excel</button>
             </>
           )}
         </div>
@@ -55,7 +57,7 @@ export default function ArretCaisse() {
               <div className="kpi"><div className="label">Caissier</div><div className="value">{arret.cashier_name}</div></div>
               <div className="kpi"><div className="label">Montant compté</div><div className="value">{fmtMoney(arret.counted_cash)}</div></div>
               <div className="kpi"><div className="label">Total brut</div><div className="value">{fmtMoney(arret.total_declared)}</div></div>
-              <div className="kpi"><div className="label">Total charges</div><div className="value">{fmtMoney(arret.total_charges)}</div></div>
+              <div className="kpi"><div className="label">Charges actuelles (non figées)</div><div className="value">{fmtMoney(arret.total_charges)}</div></div>
             </div>
             <div className="grid cols-4">
               <div className="kpi amber"><div className="label">Écart théorique/réel</div><div className="value">{fmtMoney(arret.difference)}</div></div>

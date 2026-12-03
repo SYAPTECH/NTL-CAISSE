@@ -190,13 +190,15 @@ const today = new Date().toISOString().slice(0, 10);
   ok('16b. Rejet avec motif obligatoire', rej.status === 200 && rej.data.status === 'rejete', rej.data);
   const payAfterRej = await api('GET', `/payments/${pay2.data.id}`, { token: admin });
   ok('16c. Opération rejetée conservée (pas de suppression)', payAfterRej.status === 200 && payAfterRej.data.status === 'rejete');
-  const correction = await api('PUT', `/payments/${pay2.data.id}/correct`, { token: caiss1, body: { amount: 15000 } });
+  const correction = await api('PUT', `/payments/${pay2.data.id}/correct`, { token: caiss1, body: { amount: 15000, actualCollected: 15000, adjustmentKind: 'aucun' } });
   ok('17a. Correction après rejet relance le circuit', correction.status === 200 && correction.data.status === 'enregistre', correction.data);
   const reval1 = await api('POST', `/payments/${pay2.data.id}/first-validation`, { token: caiss1, body: {} });
   const reval2 = await api('POST', `/payments/${pay2.data.id}/final-validation`, { token: financier, body: {} });
   ok('17b. Correction repassée par double validation complète', reval1.status === 200 && reval2.status === 200 && reval2.data.status === 'valide');
-  const reg = await api('POST', `/payments/${pay3.data.id}/regularize`, { token: financier, body: { reason: 'Montant corrigé', correctedAmount: 16000 } });
-  ok('17c. Régularisation tracée (montant validé ajusté)', reg.status === 200);
+  const reg = await api('POST', `/payments/${pay1.data.id}/regularize`, { token: financier, body: { reason: 'Montant corrigé', correctedAmount: 20000, actualCollected: 20000, adjustmentKind: 'aucun' } });
+  ok('17c. Régularisation tracée et double validation à reprendre', reg.status === 200 && reg.data.status === 'enregistre');
+  await api('POST', `/payments/${pay1.data.id}/first-validation`, { token: caiss1, body: {} });
+  await api('POST', `/payments/${pay1.data.id}/final-validation`, { token: financier, body: {} });
 
   // ---------- 19. plusieurs encaissements
   console.log('\n[Caisse : encaissements et clôture]');
@@ -299,7 +301,7 @@ const today = new Date().toISOString().slice(0, 10);
   const backupList = await api('GET', '/backups', { token: admin });
   ok('30b. Liste des sauvegardes', backupList.data.length >= 1);
   const restore = await api('POST', '/backups/restore', { token: admin, body: { name: (backup.data.file || '').split('/').pop() } });
-  ok('30c. Restauration exécutée (sécurisée, avec sauvegarde préalable)', restore.status === 200 && restore.data.restored, restore.data);
+  ok('30c. Restauration à chaud dangereuse refusée', restore.status === 400 && /désactivée/.test(restore.data?.error || ''), restore.data);
 
   console.log(`\n=== RÉSUMÉ : ${passed} réussis, ${failed} échoués ===`);
   if (failed) {

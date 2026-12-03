@@ -146,7 +146,7 @@ async function receiptExcel(payment, driver, vehicle, cashier, options = {}) {
   const financierName = options.financierName || null;
   const financierValidated = !!(options.financierValidated ?? (payment.status === 'valide'));
   // Dates/heures réelles de validation (jamais la date d'impression).
-  const cashierDate = options.cashierValidatedAt ? fmtDocDate(options.cashierValidatedAt) : fmtDocDate(payment.payment_date);
+  const cashierDate = options.cashierValidated && options.cashierValidatedAt ? fmtDocDate(options.cashierValidatedAt) : '____________';
   const financierDate = options.financierValidatedAt ? fmtDocDate(options.financierValidatedAt) : '____________';
   const rows = [
     ['REÇU DE VERSEMENT'],
@@ -157,14 +157,15 @@ async function receiptExcel(payment, driver, vehicle, cashier, options = {}) {
     ['Chauffeur', `${driver.last_name} ${driver.first_name} (${driver.matricule})`],
     ['Véhicule', vehicle ? `${vehicle.brand} ${vehicle.model} — ${vehicle.registration}` : '—'],
     ['Unité', payment.unit_name || '—'],
-    ['Montant', `${Number(payment.amount).toLocaleString('fr-FR')} ${config.currency}`],
+    ['Montant déclaré', `${Number(payment.amount).toLocaleString('fr-FR')} ${config.currency}`],
+    ['Mouvements enregistrés', payment.recorded_cash_total == null ? 'À VÉRIFIER' : `${Number(payment.recorded_cash_total).toLocaleString('fr-FR')} ${config.currency}`],
     ['Méthode de versement', fmtMethod(payment.payment_method)],
     ['Caissier', cashierName],
     ['Référence de transaction', payment.transaction_ref || '—'],
     ['Statut de validation', statusLabel],
     ['Note du caissier', payment.note || '—'],
     [''],
-    ['Visa du caissier : ' + cashierName + '     Date : ' + fmtDocDate(payment.payment_date)],
+    ['Visa du caissier : ' + cashierName + '     Date : ' + cashierDate],
   ];
   rows.push(['Signature du responsable financier : ' + '_'.repeat(30) + '     Date : ' + (financierValidated ? financierDate : '____________')]);
   if (financierValidated && financierName) rows.push(['Nom du responsable financier : ' + financierName]);
@@ -204,7 +205,8 @@ async function recusConsolideExcel(payments) {
     { header: 'Matricule', key: 'driver_matricule', width: 12 },
     { header: 'Véhicule', key: 'vehicle_registration', width: 16 },
     { header: 'Unité', key: 'unit_name', width: 18 },
-    { header: 'Montant (FCFA)', key: 'amount', width: 15 },
+    { header: 'Montant déclaré (FCFA)', key: 'amount', width: 20 },
+    { header: 'Mouvements enregistrés (FCFA)', key: 'recorded_cash_total', width: 25 },
     { header: 'Méthode de versement', key: 'payment_method', width: 20 },
     { header: 'Caissier', key: 'cashier_name', width: 18 },
     { header: 'Référence', key: 'transaction_ref', width: 18 },
@@ -219,6 +221,7 @@ async function recusConsolideExcel(payments) {
     vehicle_registration: p.vehicle_registration || '—',
     unit_name: p.unit_name || '—',
     amount: Number(p.amount),
+    recorded_cash_total: p.recorded_cash_total == null ? 'À VÉRIFIER' : Number(p.recorded_cash_total),
     payment_method: fmtMethod(p.payment_method),
     cashier_name: p.cashier_name || '—',
     transaction_ref: p.transaction_ref || '—',
@@ -252,7 +255,7 @@ async function arretCaisseExcel(data = {}) {
     ['Especes comptees', Number(data.counted_cash || 0).toLocaleString('fr-FR') + ' ' + config.currency],
     ['Ecart theorique/reel', Number(data.difference || 0).toLocaleString('fr-FR') + ' ' + config.currency],
     ['Total versements brut', Number(data.total_declared || 0).toLocaleString('fr-FR') + ' ' + config.currency],
-    ['Total charges', Number(data.total_charges || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Charges actuelles (non figées)', Number(data.total_charges || 0).toLocaleString('fr-FR') + ' ' + config.currency],
     ['Solde net', Number(data.net_balance || 0).toLocaleString('fr-FR') + ' ' + config.currency],
     ['Statut', data.closure_status === 'cloturee' ? 'CLOTUREE SANS ECART'
       : data.closure_status === 'ecarte' ? 'CLOTUREE AVEC ECART'
@@ -260,8 +263,8 @@ async function arretCaisseExcel(data = {}) {
     [''],
     ['Totaux par méthode'],
   ];
-  for (const [k, v] of rows) {
-    const r = ws.getRow(rows.indexOf([k, v]) + 4);
+  for (const [index, [k, v]] of rows.entries()) {
+    const r = ws.getRow(index + 4);
     r.getCell(1).value = k;
     r.getCell(1).font = { bold: true };
     if (v !== undefined) r.getCell(2).value = v;

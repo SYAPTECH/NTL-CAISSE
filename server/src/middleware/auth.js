@@ -37,9 +37,10 @@ function authenticate(req, res, next) {
     ).get(payload.sub);
     if (!user) return res.status(401).json({ error: 'Compte inactif ou inexistant' });
     if ((payload.av || 0) !== user.auth_version) return res.status(401).json({ error: 'Session révoquée' });
-    const recoveryPaths = ['/api/auth/me', '/api/auth/change-password', '/api/auth/logout'];
-    if (user.recovery_password_change_required && !recoveryPaths.includes(req.originalUrl.split('?')[0])) {
-      return res.status(403).json({ error: 'Changement du mot de passe de secours requis', code: 'RECOVERY_PASSWORD_CHANGE_REQUIRED' });
+    const recoveryPaths = ['/api/auth/me', '/api/auth/change-password', '/api/auth/admin-password', '/api/auth/logout'];
+    const restricted = user.recovery_password_change_required || user.must_change_password;
+    if (restricted && !recoveryPaths.includes(req.originalUrl.split('?')[0])) {
+      return res.status(403).json({ error: 'Changement de mot de passe requis', code: user.recovery_password_change_required ? 'RECOVERY_PASSWORD_CHANGE_REQUIRED' : 'PASSWORD_CHANGE_REQUIRED' });
     }
     req.user = user;
     next();

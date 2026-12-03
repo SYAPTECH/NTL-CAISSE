@@ -1,0 +1,51 @@
+'use strict';
+const assert=require('node:assert/strict'), DB=require('better-sqlite3'),jwt=require('jsonwebtoken'),Excel=require('exceljs');
+const file=process.env.TEST_DB,base=process.env.TEST_BASE;
+if(!/^\/tmp\/ntl-compta-operations-fictif-[a-zA-Z0-9]+\/base\.db$/.test(file||'')||base!=='http://127.0.0.1:4469')throw Error('Fixture fictive requise');
+const db=new DB(file);assert(db.prepare('SELECT id FROM ntl_test_fictif_ne_jamais_restaurer_en_production').get());
+const user=n=>db.prepare('SELECT u.*,r.code role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE username=?').get(n);
+const c=user('caissier1'),f=user('financier'),a=user('admin'),driver=db.prepare('SELECT * FROM drivers WHERE unit_id=? LIMIT 1').get(c.unit_id);
+const token=u=>jwt.sign({sub:u.id,av:u.auth_version},'cle-de-test-permissions');
+async function call(u,method,path,body){const r=await fetch(base+'/api'+path,{method,headers:{Authorization:'Bearer '+token(u),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const text=await r.text();let data;try{data=JSON.parse(text)}catch{data=text}return {status:r.status,data};}
+async function create(amount=1000,method='especes'){const r=await call(c,'POST','/payments',{driverId:driver.id,amount,paymentMethod:method,paymentDate:'2045-05-05'});assert.equal(r.status,201,JSON.stringify(r));return r.data.id;}
+async function validate(id){assert.equal((await call(c,'POST',`/payments/${id}/first-validation`,{})).status,200);assert.equal((await call(f,'POST',`/payments/${id}/final-validation`,{})).status,200);}
+(async()=>{
+ const valid=await create(); await validate(valid);
+ assert.equal((await call(f,'POST',`/payments/${valid}/regularize`,{reason:'test',correctedAmount:1500})).status,400);
+ assert.equal((await call(c,'POST',`/payments/${valid}/regularize`,{reason:'test',correctedAmount:1500,actualCollected:1500,adjustmentKind:'encaissement',adjustmentReason:'test'})).status,403);
+ const reg={reason:'complément fictif',correctedAmount:1500,actualCollected:1500,adjustmentKind:'encaissement',adjustmentReason:'complément reçu'};
+ const concurrent=await Promise.all([call(f,'POST',`/payments/${valid}/regularize`,reg),call(f,'POST',`/payments/${valid}/regularize`,reg)]);assert.deepEqual(concurrent.map(x=>x.status).sort(),[200,409]);assert.equal(concurrent.find(x=>x.status===200).data.status,'enregistre');
+ assert.equal((await call(f,'POST',`/payments/${valid}/final-validation`,{})).status,409); await validate(valid);
+ assert.equal(db.prepare("SELECT sum(amount) v FROM cash_movements WHERE payment_id=?").get(valid).v,1500);
+ assert.equal((await call(f,'POST',`/payments/${valid}/cancel`,{reason:'test',actualCollected:0,adjustmentKind:'remboursement',adjustmentReason:'test'})).status,409);
+ const cancel=await create(); const unapproved=await create();
+ assert.equal((await call(f,'POST',`/payments/${cancel}/cancel`,{reason:'erreur'})).status,400);
+ assert.equal((await call(f,'POST',`/payments/${unapproved}/regularize`,reg)).status,409);
+ const cb={reason:'annulation fictive',actualCollected:0,adjustmentKind:'remboursement',adjustmentReason:'remboursement total'};
+ const cancels=await Promise.all([call(f,'POST',`/payments/${cancel}/cancel`,cb),call(f,'POST',`/payments/${cancel}/cancel`,cb)]);assert.deepEqual(cancels.map(x=>x.status).sort(),[200,409]);
+ assert.equal(db.prepare('SELECT sum(amount) v FROM cash_movements WHERE payment_id=?').get(cancel).v,0);
+ const retained=await create();assert.equal((await call(f,'POST',`/payments/${retained}/cancel`,{reason:'fonds non remboursés',actualCollected:1000,adjustmentKind:'aucun'})).status,200);
+ assert.equal(db.prepare('SELECT sum(amount) v FROM cash_movements WHERE payment_id=?').get(retained).v,1000);
+ const sid=db.prepare('SELECT cash_session_id FROM payments WHERE id=?').get(valid).cash_session_id;
+ let close=await call(c,'POST',`/cash/sessions/${sid}/close`,{countedCash:3500});assert.equal(close.status,200,JSON.stringify(close));assert.equal(close.data.closure.expectedCash,3500);assert.equal(close.data.closure.difference,0);
+ assert.equal((await call(f,'POST',`/payments/${valid}/regularize`,reg)).status,409);
+ assert.equal((await call(f,'POST',`/payments/${unapproved}/cancel`,cb)).status,409);
+ const reopened=await Promise.all([call(c,'POST',`/cash/sessions/${sid}/reopen`,{reason:'contrôle fictif'}),call(c,'POST',`/cash/sessions/${sid}/reopen`,{reason:'contrôle fictif'})]);assert.deepEqual(reopened.map(x=>x.status).sort(),[201,409]);
+ assert.equal((await call(a,'POST',`/cash/closures/${close.data.closure.id}/regularize`,{countedCash:3500,note:'à tort pendant ouverture'})).status,409);
+ assert.equal((await call(c,'GET',`/arret-caisse/${sid}`)).status,409);
+ const later={...reg,correctedAmount:1700,actualCollected:1700,adjustmentReason:'complément après réouverture'};
+ assert.equal((await call(f,'POST',`/payments/${valid}/regularize`,later)).status,200);
+ assert.equal((await call(a,'POST',`/payments/${valid}/first-validation`,{})).status,200);
+ assert.equal((await call(a,'POST',`/payments/${valid}/final-validation`,{})).status,403);
+ assert.equal((await call(f,'POST',`/payments/${valid}/final-validation`,{})).status,200);
+ const again=await call(c,'POST',`/cash/sessions/${sid}/close`,{countedCash:3700});assert.equal(again.status,200,JSON.stringify(again));assert.equal(again.data.closure.expectedCash,3700);
+ const h=await call(c,'GET',`/cash/sessions/${sid}/closure-history`);assert.equal(h.status,200);assert.equal(h.data.history[0].closure.expected_cash,3500);
+ const arret=await call(c,'GET',`/arret-caisse/${sid}`);assert.equal(arret.status,200);assert.equal(arret.data.arret.byMethod.find(x=>x.method==='especes').amount,3700);assert.equal(arret.data.arret.total_declared,3700);
+ let r=await fetch(base+`/api/arret-caisse/${sid}/xlsx`,{headers:{Authorization:'Bearer '+token(c)}});assert.equal(r.status,200);let w=new Excel.Workbook();await w.xlsx.load(Buffer.from(await r.arrayBuffer()));let cells=[];w.eachSheet(s=>s.eachRow(row=>row.eachCell(cell=>cells.push(String(cell.value)))));assert(cells.some(x=>x.includes('3 700')||x.includes('3 700')||x.includes('3700')),cells.join(' / '));assert(cells.includes('Montant compte'));assert(cells.includes('Ecart theorique/reel'));assert(cells.includes('Total versements brut'));assert(cells.includes('Solde net'));
+ r=await fetch(base+`/api/arret-caisse/${sid}/pdf`,{headers:{Authorization:'Bearer '+token(c)}});assert.equal(r.status,200);assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0,4).toString(),'%PDF');
+ assert.equal(db.prepare("SELECT count(*) n FROM audit_logs WHERE action='annulation_versement' AND entity_id=?").get(cancel).n,1);
+ db.prepare('UPDATE cash_closures SET expected_cash=expected_cash+1 WHERE cash_session_id=?').run(sid);
+ for(const ext of ['', '/pdf','/xlsx']) assert.equal((await call(c,'GET',`/arret-caisse/${sid}${ext}`)).status,409);
+ db.prepare('UPDATE cash_closures SET expected_cash=expected_cash-1 WHERE cash_session_id=?').run(sid);
+ console.log('OK : annulation avec remboursement ou fonds conservés, régularisation validée, droits, rejets, concurrence, reprise double validation, caisse fermée protégée, réouverture historique et nouvelle clôture, arrêté JSON/PDF/XLSX sur données fictives.');
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>db.close());

@@ -1,6 +1,7 @@
 const express = require('express');
 const { getDb } = require('../db/database');
 const { authenticate } = require('../middleware/auth');
+const { scopeProfile } = require('../services/scoping');
 
 const router = express.Router();
 router.use(authenticate);
@@ -16,8 +17,17 @@ function scopeWhere(user) {
   } else if (user.role_code === 'caissier') {
     where.push('(n.assigned_to = ? OR (n.entity_type = ? AND n.entity_id IN (SELECT id FROM payments WHERE cashier_id = ?)))');
     args.push(user.id, 'payment', user.id);
+  } else if (!scopeProfile(user).global) {
+    // Une fonction inconnue ne doit pas hériter de toutes les notifications.
+    where.push('1=0');
   }
   return { where, args };
+}
+
+// Applique exactement le même périmètre aux mutations qu'à la liste.
+function visibleNotification(db, user, id) {
+  const {where,args}=scopeWhere(user);
+  return db.prepare(`SELECT n.* FROM notifications n WHERE n.id=? ${where.length ? 'AND '+where.join(' AND ') : ''}`).get(id,...args);
 }
 
 // Liste des alertes/notifications selon les permissions.
@@ -50,7 +60,7 @@ router.get('/types', (req, res) => {
 // Marque une alerte comme lue (consultée).
 router.post('/:id/read', (req, res) => {
   const db = getDb();
-  const n = db.prepare('SELECT * FROM notifications WHERE id=?').get(req.params.id);
+  const n = visibleNotification(db, req.user, req.params.id);
   if (!n) return res.status(404).json({ error: 'Alerte introuvable' });
   db.prepare(`UPDATE notifications SET status='consultee', read_at=datetime('now') WHERE id=?`).run(n.id);
   res.json({ ok: true });
@@ -59,7 +69,7 @@ router.post('/:id/read', (req, res) => {
 // Archive une alerte (historique conservé, restaurable).
 router.post('/:id/archive', (req, res) => {
   const db = getDb();
-  const n = db.prepare('SELECT * FROM notifications WHERE id=?').get(req.params.id);
+  const n = visibleNotification(db, req.user, req.params.id);
   if (!n) return res.status(404).json({ error: 'Alerte introuvable' });
   db.prepare(`UPDATE notifications SET status='archivee', archived_at=datetime('now'), archived_by=? WHERE id=?`)
     .run(req.user.id, n.id);
@@ -70,7 +80,7 @@ router.post('/:id/archive', (req, res) => {
 // Restaure une alerte archivée (retourne à « nouvelle » si jamais lue, sinon consultée).
 router.post('/:id/restore', (req, res) => {
   const db = getDb();
-  const n = db.prepare('SELECT * FROM notifications WHERE id=?').get(req.params.id);
+  const n = visibleNotification(db, req.user, req.params.id);
   if (!n) return res.status(404).json({ error: 'Alerte introuvable' });
   const next = n.read_at ? 'consultee' : 'nouvelle';
   db.prepare(`UPDATE notifications SET status=?, archived_at=NULL, archived_by=NULL WHERE id=?`)
@@ -84,7 +94,7 @@ router.post('/mark-all-read', (req, res) => {
   const { where, args } = scopeWhere(req.user);
   const set = ['status=?', "read_at=datetime('now')"];
   const params = ['consultee', ...args];
-  db.prepare(`UPDATE notifications SET ${set.join(', ')} ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`)
+  db.prepare(`UPDATE notifications AS n SET ${set.join(', ')} ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`)
     .run(...params);
   res.json({ ok: true });
 });
@@ -93,7 +103,7 @@ router.post('/mark-all-read', (req, res) => {
 router.post('/:id/handle', (req, res) => {
   const { resolution } = req.body || {};
   const db = getDb();
-  const n = db.prepare('SELECT * FROM notifications WHERE id=?').get(req.params.id);
+  const n = visibleNotification(db, req.user, req.params.id);
   if (!n) return res.status(404).json({ error: 'Alerte introuvable' });
   db.prepare(`UPDATE notifications SET status='traitee', read_at=datetime('now') WHERE id=?`).run(n.id);
   require('../services/businessRules').audit(req.user, 'traitement_alerte', 'notification', n.id, { resolution: resolution || null });

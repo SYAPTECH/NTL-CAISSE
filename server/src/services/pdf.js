@@ -113,7 +113,8 @@ function receiptPdf(payment, driver, vehicle, cashier, options = {}) {
     ['Chauffeur', `${driver.last_name} ${driver.first_name} (${driver.matricule})`],
     ['Véhicule', vehicle ? `${vehicle.brand} ${vehicle.model} — ${vehicle.registration}` : '—'],
     ['Unité', payment.unit_name || '—'],
-    ['Montant', `${payment.amount.toLocaleString('fr-FR')} ${config.currency}`],
+    ['Montant déclaré', `${Number(payment.amount).toLocaleString('fr-FR')} ${config.currency}`],
+    ['Mouvements enregistrés', payment.recorded_cash_total == null ? 'À VÉRIFIER' : `${Number(payment.recorded_cash_total).toLocaleString('fr-FR')} ${config.currency}`],
     ['Méthode de versement', fmtMethod(payment.payment_method)],
     ['Caissier', cashier ? cashier.full_name : payment.cashier_name || '—'],
     ['Référence de transaction', payment.transaction_ref || '—'],
@@ -142,7 +143,7 @@ function receiptPdf(payment, driver, vehicle, cashier, options = {}) {
   //  - Zone distincte pour le responsable financier avec date/heure réelle.
   // Aucune mention « Signature <développeur> » : seuls les espaces réservés aux
   // personnes responsables sont conservés.
-  const cashierDate = options.cashierValidatedAt ? fmtDocDate(options.cashierValidatedAt) : fmtDocDate(payment.payment_date);
+  const cashierDate = options.cashierValidated && options.cashierValidatedAt ? fmtDocDate(options.cashierValidatedAt) : '____________';
   doc.fontSize(9).fillColor('#0f2e4c').font('Helvetica-Bold')
     .text(`Visa du caissier : ${cashierName}     Date : ${cashierDate}`, margin, y, { width: W });
   y += 15;
@@ -255,7 +256,8 @@ function recusConsolidePdf(payments) {
       ['Chauffeur', p.driver_name || `${p.driver_last_name || ''} ${p.driver_first_name || ''}${p.driver_matricule ? ` (${p.driver_matricule})` : ''}` || '—'],
       ['Véhicule', p.vehicle_registration ? `${p.vehicle_brand || ''} ${p.vehicle_model || ''} — ${p.vehicle_registration}` : '—'],
       ['Unité', p.unit_name || '—'],
-      ['Montant', `${Number(p.amount).toLocaleString('fr-FR')} ${config.currency}`],
+      ['Montant déclaré', `${Number(p.amount).toLocaleString('fr-FR')} ${config.currency}`],
+      ['Mouvements enregistrés', p.recorded_cash_total == null ? 'À VÉRIFIER' : `${Number(p.recorded_cash_total).toLocaleString('fr-FR')} ${config.currency}`],
       ['Méthode de versement', fmtMethod(p.payment_method)],
       ['Caissier', p.cashier_name || '—'],
       ['Référence', p.transaction_ref || '—'],
@@ -312,7 +314,7 @@ function arretCaissePdf(data = {}) {
     ['Especes comptees', Number(data.counted_cash || 0).toLocaleString('fr-FR') + ' ' + config.currency],
     ['Ecart theorique/reel', Number(data.difference || 0).toLocaleString('fr-FR') + ' ' + config.currency],
     ['Total versements brut', Number(data.total_declared || 0).toLocaleString('fr-FR') + ' ' + config.currency],
-    ['Total charges', Number(data.total_charges || 0).toLocaleString('fr-FR') + ' ' + config.currency],
+    ['Charges actuelles (non figées)', Number(data.total_charges || 0).toLocaleString('fr-FR') + ' ' + config.currency],
     ['Solde net', Number(data.net_balance || 0).toLocaleString('fr-FR') + ' ' + config.currency],
     ['Statut', data.closure_status === 'cloturee' ? 'CLOTUREE SANS ECART'
       : data.closure_status === 'ecarte' ? 'CLOTUREE AVEC ECART'

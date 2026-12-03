@@ -12,6 +12,8 @@ export default function Cash() {
   const [date, setDate] = useState(today);
   const [session, setSession] = useState(null);
   const [sessions, setSessions] = useState([]);
+  const [closureHistory, setClosureHistory] = useState([]);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [msg, setMsg] = useState('');
 
   React.useEffect(() => {
@@ -26,21 +28,29 @@ export default function Cash() {
     if (!activeRegister) { setSession(null); return; }
     api('GET', `/cash/sessions?date=${date}`).then((rows) => {
       setSessions(rows);
-      const mine = rows.find((s) => s.cash_register_id === activeRegister && s.status === 'ouverte')
-        || rows.find((s) => s.cash_register_id === activeRegister);
+      const mine = rows.find((s) => s.cash_register_id === Number(activeRegister) && s.status === 'ouverte')
+        || rows.find((s) => s.cash_register_id === Number(activeRegister));
       if (mine) {
         api('GET', `/cash/sessions/${mine.id}`).then((d) => setSession(d)).catch(() => setSession(null));
       } else {
         setSession(null);
       }
     }).catch((e) => setMsg(e.message));
-  }, [activeRegister, date]);
+  }, [activeRegister, date, refreshVersion]);
+
+  React.useEffect(() => {
+    if (!session?.id || user.permissions?.['history.view'] === false) { setClosureHistory([]); return; }
+    let active=true;
+    api('GET', `/cash/sessions/${session.id}/closure-history`).then(r=>{if(active)setClosureHistory(r.history||[])}).catch(e=>{if(active){setClosureHistory([]);setMsg(e.message)}});
+    return ()=>{active=false};
+  }, [session?.id,refreshVersion,user.permissions?.['history.view']]);
 
   const openCash = async () => {
     try {
-      await api('POST', '/cash/sessions/open', { date, cashierId: Number(activeRegister) || user.id });
+      const selectedRegister = registers.find((r) => r.id === Number(activeRegister));
+      await api('POST', '/cash/sessions/open', { date, cashierId: selectedRegister?.cashier_id || user.id });
       setMsg("Caisse ouverte — solde d'ouverture forcé à 0");
-      setDate(new Date().toISOString().slice(0, 10));
+      setRefreshVersion((v) => v + 1);
     } catch (e) { setMsg(e.message); }
   };
 
@@ -48,21 +58,39 @@ export default function Cash() {
     if (!session) return;
     const counted = prompt('Montant compté (espèces en caisse, FCFA) :');
     if (counted === null) return;
+    const value = counted.trim();
+    if (!/^\d+(?:\.\d{1,2})?$/.test(value) || !Number.isFinite(Number(value)) || Number(value) > Number.MAX_SAFE_INTEGER / 100) {
+      setMsg('Veuillez saisir le montant réellement compté : un nombre positif ou zéro.');
+      return;
+    }
     try {
-      const r = await api('POST', `/cash/sessions/${session.id}/close`, { countedCash: Number(counted || 0), note: '' });
+      const r = await api('POST', `/cash/sessions/${session.id}/close`, { countedCash: value, note: '' });
       const diff = r.closure.difference;
       setMsg(diff > 0
         ? `Clôture validée — écart de +${fmtMoney(diff)} (alerte écart enregistrée)`
         : diff < 0
           ? `Clôture validée — écart de ${fmtMoney(diff)} (alerte écart enregistrée)`
           : 'Clôture validée — aucune différence');
-      setSession(null);
+      setRefreshVersion((v) => v + 1);
+    } catch (e) { setMsg(e.message); }
+  };
+
+  const reopenCash = async () => {
+    if (!session || session.status !== 'cloturee') return;
+    const reason = prompt('Motif obligatoire de la réouverture de cette caisse :');
+    if (reason === null) return;
+    if (!reason.trim()) { setMsg('Le motif de réouverture est obligatoire.'); return; }
+    if (!confirm('Confirmer la réouverture de cette caisse ? Elle sera enregistrée dans l’historique.')) return;
+    try {
+      await api('POST', `/cash/sessions/${session.id}/reopen`, {reason: reason.trim()});
+      setMsg('Caisse rouverte avec motif enregistré.'); setRefreshVersion(v=>v+1);
     } catch (e) { setMsg(e.message); }
   };
 
   const reg = registers.find((r) => r.id === Number(activeRegister));
-  const cashTotal = session?.payments?.filter((p) => p.payment_method === 'especes').reduce((s, p) => s + p.amount, 0) || 0;
-  const elecTotal = session?.payments?.filter((p) => p.payment_method !== 'especes').reduce((s, p) => s + p.amount, 0) || 0;
+  const totalMoves = (session?.movements || []).filter(m => ['encaissement','ajustement','regularisation'].includes(m.type));
+  const cashTotal = totalMoves.filter(m => m.payment_method === 'especes').reduce((s,m) => s + Number(m.amount), 0);
+  const elecTotal = totalMoves.filter(m => m.payment_method && m.payment_method !== 'especes').reduce((s,m) => s + Number(m.amount), 0);
 
   return (
     <div>
@@ -95,6 +123,9 @@ export default function Cash() {
               {session.status === 'ouverte' && user.permissions?.['cash.close'] !== false && (
                 <button className="btn danger" onClick={closeCash}>Clôturer la caisse</button>
               )}
+              {session.status === 'cloturee' && ['administrateur','direction','caissier'].includes(user.role_code) && user.permissions?.['cash.close'] !== false && user.permissions?.['cash.open'] !== false && (
+                <button className="btn secondary" onClick={reopenCash}>Réouvrir la caisse</button>
+              )}
             </div>
           </>
         ) : (
@@ -104,6 +135,14 @@ export default function Cash() {
           </div>
         )}
 
+        {session && <><h4 className="mt">Mouvements de caisse</h4>
+          <p className="muted">Les totaux ci-dessus comprennent les ajustements tracés ; ils peuvent différer des montants déclarés des versements.</p>
+          <Table rows={session.movements || []} columns={[
+            {key:'receipt_number',label:'Reçu'}, {key:'type',label:'Nature'},
+            {key:'amount',label:'Montant',render:m=>fmtMoney(m.amount)},
+            {key:'payment_method',label:'Mode',render:m=>fmtMethod(m.payment_method)},
+            {key:'note',label:'Motif'}, {key:'created_at',label:'Date'},
+          ]} empty="Aucun mouvement" /></>}
         <h4 className="mt">Versements de la session</h4>
         <Table rows={session?.payments || []} columns={[
           { key: 'receipt_number', label: 'Reçu' },
@@ -113,6 +152,18 @@ export default function Cash() {
           { key: 'status', label: 'Statut', render: (p) => <Badge status={p.status} /> },
         ]} empty="Aucun versement attaché à cette session" />
       </Card>
+
+      {session && user.permissions?.['history.view'] !== false && <Card title="Versions précédentes de clôture">
+        <Table rows={closureHistory} columns={[
+          {key:'changed_at',label:'Date de remplacement',render:h=>fmtDateTime(h.changed_at)},
+          {key:'actor',label:'Auteur'},
+          {key:'event',label:'Opération',render:h=>h.event==='regularisation'?'Régularisation':'Nouvelle clôture'},
+          {key:'expected',label:'Espèces théoriques',render:h=>fmtMoney(h.closure.expected_cash)},
+          {key:'counted',label:'Espèces comptées',render:h=>fmtMoney(h.closure.counted_cash)},
+          {key:'difference',label:'Écart',render:h=>fmtMoney(h.closure.difference)},
+          {key:'note',label:'Note',render:h=>h.closure.note||'—'},
+        ]} empty="Aucune version précédente enregistrée" />
+      </Card>}
 
       <Card title="Historique des sessions de caisse">
         <Table rows={sessions} columns={[

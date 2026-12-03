@@ -13,13 +13,13 @@ const RESTRICTED_ROLES = ['responsable_unite', 'caissier'];
 
 // Détermine le profil d'accès de l'utilisateur.
 function scopeProfile(user) {
-  if (!user) return { global: true };
+  if (!user) return { global: false, unitId: null };
   if (GLOBAL_ROLES.includes(user.role_code)) return { global: true };
   if (RESTRICTED_ROLES.includes(user.role_code)) {
     return { global: false, unitId: user.unit_id != null ? Number(user.unit_id) : null };
   }
-  // Rôle non prévu : accès par défaut sans restriction.
-  return { global: true };
+  // Fonction inconnue : refus par défaut, jamais accès global implicite.
+  return { global: false, unitId: null };
 }
 
 // Clause SQL d'isolement pour une table aliasée (chauffeurs / véhicules).
@@ -39,4 +39,16 @@ function inScope(user, row) {
   return row && Number(row.unit_id) === p.unitId;
 }
 
-module.exports = { scopeProfile, scopeClause, inScope, GLOBAL_ROLES, RESTRICTED_ROLES };
+// Les paiements sont isolés par caissier, pas seulement par unité. Les
+// versements exceptionnels de ce caissier restent visibles même lorsqu'ils
+// portent l'unité d'origine d'un chauffeur hors unité.
+function paymentScopeClause(user, alias = 'p') {
+  const p = scopeProfile(user);
+  if (p.global) return { clause: '', args: [] };
+  if (p.unitId == null) return { clause: '1=0', args: [] };
+  if (user.role_code === 'caissier') return { clause: `${alias}.cashier_id = ?`, args: [user.id] };
+  if (user.role_code === 'responsable_unite') return { clause: `${alias}.unit_id = ?`, args: [p.unitId] };
+  return { clause: '1=0', args: [] };
+}
+
+module.exports = { scopeProfile, scopeClause, inScope, paymentScopeClause, GLOBAL_ROLES, RESTRICTED_ROLES };

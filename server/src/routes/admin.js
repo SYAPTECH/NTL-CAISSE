@@ -36,7 +36,7 @@ router.post('/montants/resynchroniser', (req, res) => {
           `SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id = u.role_id
            WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`
         ).get(payload.sub);
-        if (user && (payload.av || 0) === user.auth_version && !user.recovery_password_change_required && ADMIN_ROLES.includes(user.role_code) && require('../services/userPermissions').allowed(user, 'settings.manage', db)) authorized = true;
+        if (user && (payload.av || 0) === user.auth_version && !user.recovery_password_change_required && !user.must_change_password && ADMIN_ROLES.includes(user.role_code) && require('../services/userPermissions').allowed(user, 'settings.manage', db)) authorized = true;
       } catch (_e) { /* token invalide → non autorisé */ }
     }
   }

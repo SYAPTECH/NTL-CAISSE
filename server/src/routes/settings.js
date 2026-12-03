@@ -17,6 +17,9 @@ router.get('/', (req, res) => {
 });
 
 router.put('/:key', requireRole('administrateur', 'direction'), (req, res) => {
+  // Ce secret ne peut être modifié que par la procédure interne, jamais par
+  // l'API générique des paramètres (ni inscrit dans ses journaux d'audit).
+  if (req.params.key.toLowerCase() === 'admin_recovery_token') return res.status(403).json({error:'Paramètre interne protégé'});
   const { value } = req.body || {};
   if (value === undefined) return res.status(400).json({ error: 'Valeur requise' });
   const db = getDb();
@@ -37,6 +40,8 @@ router.post('/recover-admin', requireRole('administrateur'), (req, res) => {
   const db = getDb();
   const admin = db.prepare(`SELECT * FROM users u JOIN roles r ON r.id=u.role_id WHERE u.username=? AND r.code='administrateur'`).get(adminUsername);
   if (!admin) return res.status(404).json({ error: 'Compte administrateur introuvable' });
+  // Ne jamais réinitialiser le compte existant par le chemin historique.
+  if (adminUsername === 'admin') return res.status(403).json({error:'Compte principal protégé ; utilisez son changement volontaire de mot de passe'});
   const crypto = require('crypto');
   const token = crypto.randomBytes(24).toString('hex');
   const expires = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
@@ -63,11 +68,18 @@ router.post('/use-admin-token', requireRole('administrateur'), (req, res) => {
   const a = Buffer.from(candidate, 'utf8'), b = Buffer.from(tokenHash, 'utf8');
   if (a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) return res.status(400).json({ error: 'Token invalide' });
   if (new Date(expires) < new Date()) return res.status(400).json({ error: 'Token expiré' });
+  const target = db.prepare('SELECT username FROM users WHERE id=?').get(parseInt(adminId, 10));
+  if (!target || target.username === 'admin') return res.status(403).json({error:'Compte principal protégé ; réinitialisation interdite'});
   const bcrypt = require('bcryptjs');
-  db.prepare(`UPDATE users SET password_hash=?, must_change_password=1, updated_at=datetime('now') WHERE id=?`)
-    .run(bcrypt.hashSync(newPassword, 10), parseInt(adminId, 10));
-  db.prepare(`DELETE FROM settings WHERE key='admin_recovery_token'`).run();
-  audit(null, 'reinitialisation_admin_par_token', 'user', parseInt(adminId, 10));
+  const id = parseInt(adminId, 10), hash = bcrypt.hashSync(newPassword, 10);
+  db.transaction(() => {
+    // Consommer exactement le token vérifié et refuser toute course.
+    const consumed = db.prepare(`DELETE FROM settings WHERE key='admin_recovery_token' AND value=?`).run(stored.value);
+    if (!consumed.changes) throw Object.assign(new Error('Jeton déjà utilisé'),{code:'TOKEN_USED'});
+    db.prepare(`UPDATE users SET password_hash=?, must_change_password=1, updated_at=datetime('now') WHERE id=?`).run(hash, id);
+    require('../services/sessionRevocation').revokeSessions(db,id);
+    audit(null, 'reinitialisation_admin_par_token', 'user', id);
+  }).immediate();
   res.json({ ok: true });
 });
 

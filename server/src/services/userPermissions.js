@@ -1,5 +1,6 @@
-// Droits individuels complémentaires : ne remplacent jamais les gardes de rôle,
-// les restrictions d'unité/caisse ni les règles de double validation.
+// Prototype local : les exceptions individuelles priment sur les défauts par
+// fonction. Les gardes historiques et contraintes métier restent actifs tant
+// qu'ils n'ont pas été révisés : ce module ne constitue pas l'intégration complète.
 const { getDb } = require('../db/database');
 const ALL=['administrateur','direction','financier','caissier','responsable_unite','pdg'];
 const MANAGE=['administrateur','direction','responsable_unite'];
@@ -31,12 +32,18 @@ const DEFINITIONS=[
  ['settings.manage','Gérer les paramètres',['administrateur','direction']],
 ].map(([code,label,roles])=>({code,label,roles}));
 const byCode=Object.fromEntries(DEFINITIONS.map(d=>[d.code,d]));
+// Le compte existant vérifié en ligne est protégé ; aucun autre compte n'est créé.
+function isPrincipal(user){return !!user && user.username==='admin' && user.role_code==='administrateur';}
+function roleDefault(roleCode,code,db=getDb()) {
+ const d=byCode[code];if(!d)return false;
+ const row=db.prepare('SELECT d.allowed FROM role_permission_defaults d JOIN roles r ON r.id=d.role_id WHERE r.code=? AND d.permission_code=?').get(roleCode,code);
+ return row ? row.allowed===1 : (roleCode==='administrateur'||d.roles.includes(roleCode));
+}
 function allowed(user,code,db=getDb()) {
  const d=byCode[code]; if (!user || !d) return false;
- if(user.role_code==='administrateur') return true;
- if(!d.roles.includes(user.role_code)) return false;
+ if(isPrincipal(user)) return true;
  const o=db.prepare('SELECT allowed FROM user_permission_overrides WHERE user_id=? AND permission_code=?').get(user.id,code);
- return o ? o.allowed===1 : true;
+ return o ? o.allowed===1 : roleDefault(user.role_code,code,db);
 }
 function effective(user,db=getDb()){return Object.fromEntries(DEFINITIONS.map(d=>[d.code,allowed(user,d.code,db)]));}
 function guard(...codes){return (req,res,next)=>{for(const code of codes){if(!allowed(req.user,code))return res.status(403).json({error:'Autorisation refusée',code:'PERMISSION_DENIED',permission:code});}next();};}
@@ -52,7 +59,7 @@ function routePermissions(group){return (req,res,next)=>{
   else if(p==='/'||p==='/sync'||p.endsWith('/first-validation'))codes=['payments.create'];
   else if(p.endsWith('/final-validation')||p.endsWith('/reject')||p.endsWith('/regularize')||p.endsWith('/mark-verified'))codes=['payments.financial_validation'];
   else if(p.endsWith('/cancel'))codes=['payments.cancel'];else codes=['payments.update'];break;
- case 'cash': if(m==='GET')codes=['cash.view',...((p==='/closures'||p.endsWith('/reopenings'))?['history.view']:[]),...(/^\/sessions\/\d+\/?$/.test(p)?['payments.view']:[])];else if(p.endsWith('/open'))codes=['cash.open'];else codes=['cash.close'];break;
+ case 'cash': if(m==='GET')codes=['cash.view',...((p==='/closures'||p.endsWith('/reopenings')||p.endsWith('/closure-history'))?['history.view']:[]),...(/^\/sessions\/\d+\/?$/.test(p)?['payments.view']:[])];else if(p.endsWith('/open'))codes=['cash.open'];else codes=['cash.close'];break;
  case 'reports': codes=['reports.view'];break;
  case 'documents': codes=['reports.view','payments.view'];break;
  case 'audit': codes=['history.view'];break;
@@ -65,4 +72,4 @@ function routePermissions(group){return (req,res,next)=>{
  for(const code of codes)if(!allowed(req.user,code))return res.status(403).json({error:'Autorisation refusée',code:'PERMISSION_DENIED',permission:code});
  next();
 };}
-module.exports={DEFINITIONS,allowed,effective,guard,routePermissions};
+module.exports={DEFINITIONS,allowed,effective,guard,routePermissions,roleDefault,isPrincipal};

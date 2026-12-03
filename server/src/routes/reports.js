@@ -2,6 +2,7 @@ const express = require('express');
 const config = require('../config');
 const { getDb } = require('../db/database');
 const { authenticate } = require('../middleware/auth');
+const { scopeProfile } = require('../services/scoping');
 const { reportPdf } = require('../services/pdf');
 const { buildWorkbook, workbookBuffer } = require('../services/excel');
 
@@ -261,6 +262,7 @@ function periodParams(req, type) {
   const db = getDb();
   const today = new Date().toISOString().slice(0, 10);
   if (req.query.date) {
+    if (type === 'mensuel') return [String(req.query.date).slice(0,7), String(req.query.date).slice(0,7)];
     if (type === 'journalier_general' || type === 'journalier_caissier' || type === 'journalier_unite') {
       return [req.query.date];
     }
@@ -276,10 +278,27 @@ function periodParams(req, type) {
   return [today.slice(0, 10), today];
 }
 
-function scopeForUser(req) {
-  if (req.user.role_code === 'caissier') return 'AND p.cashier_id = ' + req.user.id;
-  if (req.user.role_code === 'responsable_unite') return 'AND p.unit_id = ' + req.user.unit_id;
-  return '';
+// Chaque rapport utilise ses propres alias. Ne jamais placer les filtres après
+// GROUP BY : ils doivent s'appliquer aux lignes avant toute agrégation/export.
+function reportScope(user,type) {
+  const profile=scopeProfile(user);
+  if(profile.global)return {main:'',collection:''};
+  const id=Number(user.id),unit=profile.unitId;
+  if (!Number.isSafeInteger(id) || unit == null || !['caissier','responsable_unite'].includes(user.role_code)) return {main:' AND 1=0',collection:' AND 1=0'};
+  const cashier=user.role_code==='caissier';
+  const collection=cashier ? ` AND c.unit_id=${unit} AND c.driver_id IN (SELECT driver_id FROM payments WHERE cashier_id=${id})` : ` AND c.unit_id=${unit}`;
+  if(['clotures','ecarts'].includes(type)) return {main:cashier ? ` AND cr.cashier_id=${id}` : ` AND u.unit_id=${unit}`,collection};
+  if(type==='retards')return {main:collection,collection};
+  return {main:cashier ? ` AND p.cashier_id=${id}` : ` AND p.unit_id=${unit}`,collection};
+}
+function reportSql(def,type,user){
+  const {main,collection}=reportScope(user,type);
+  let query=def.query;
+  if(type==='hebdo')query=query.replace('c.collection_date=p.payment_date)',`c.collection_date=p.payment_date${collection})`);
+  if(type==='mensuel')query=query.replace('substr(c.collection_date,1,7)=substr(p.payment_date,1,7))',`substr(c.collection_date,1,7)=substr(p.payment_date,1,7)${collection})`);
+  const index=query.lastIndexOf(' GROUP BY ');
+  const head=index<0?query:query.slice(0,index), tail=index<0?'':query.slice(index);
+  return `${head} ${def.scope} ${main}${tail}`;
 }
 
 router.get('/:type', async (req, res) => {
@@ -287,8 +306,8 @@ router.get('/:type', async (req, res) => {
   if (!def) return res.status(404).json({ error: 'Type de rapport inconnu' });
   const db = getDb();
   const [a, b] = periodParams(req, req.params.type);
-  const rows = db.prepare(`${def.query} ${def.scope} ${scopeForUser(req)}`)
-    .all(...bindArgs(`${def.query} ${def.scope} ${scopeForUser(req)}`, [a, b]));
+  const sql=reportSql(def,req.params.type,req.user);
+  const rows = db.prepare(sql).all(...bindArgs(sql, [a, b]));
   res.json({ type: req.params.type, title: def.title, columns: def.columns, rows });
 });
 
@@ -297,7 +316,8 @@ router.get('/:type/pdf', (req, res) => {
   if (!def) return res.status(404).json({ error: 'Type de rapport inconnu' });
   const db = getDb();
   const [a, b] = periodParams(req, req.params.type);
-  const rows = db.prepare(`${def.query} ${def.scope} ${scopeForUser(req)}`).all(...bindArgs(`${def.query} ${def.scope} ${scopeForUser(req)}`, [a, b]));
+  const sql=reportSql(def,req.params.type,req.user);
+  const rows = db.prepare(sql).all(...bindArgs(sql, [a, b]));
   const periodLabel = (b && b !== a) ? `${a} → ${b}` : String(a || '—');
   const doc = reportPdf(def.title, def.columns, rows,
     `Période : ${periodLabel} — Généré le ${new Date().toISOString().slice(0, 10)}`);
@@ -312,7 +332,8 @@ router.get('/:type/xlsx', async (req, res) => {
   if (!def) return res.status(404).json({ error: 'Type de rapport inconnu' });
   const db = getDb();
   const [a, b] = periodParams(req, req.params.type);
-  const rows = db.prepare(`${def.query} ${def.scope} ${scopeForUser(req)}`).all(...bindArgs(`${def.query} ${def.scope} ${scopeForUser(req)}`, [a, b]));
+  const sql=reportSql(def,req.params.type,req.user);
+  const rows = db.prepare(sql).all(...bindArgs(sql, [a, b]));
   const wb = await buildWorkbook(def.title, def.columns, rows);
   const buf = await workbookBuffer(wb);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

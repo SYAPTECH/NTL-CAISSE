@@ -35,11 +35,13 @@ router.use(authenticate);
 router.use(require('../middleware/auth').blockReadOnly);
 
 // Sauvegarde immédiate (administrateur).
-router.post('/', requireRole('administrateur'), (req, res) => {
-  const db = getDb();
-  const { dbBackup } = createBackup(db);
-  audit(req.user, 'sauvegarde_base', 'backup', null, { file: dbBackup });
-  res.status(201).json({ file: dbBackup });
+router.post('/', requireRole('administrateur'), async (req, res, next) => {
+  try {
+    const db = getDb();
+    const { dbBackup } = await createBackup(db);
+    audit(req.user, 'sauvegarde_base', 'backup', null, { file: dbBackup });
+    res.status(201).json({ file: dbBackup });
+  } catch (e) { next(e); }
 });
 
 router.get('/', requireRole('administrateur', 'pdg'), (req, res) => {

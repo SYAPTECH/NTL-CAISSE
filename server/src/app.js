@@ -60,7 +60,7 @@ function createApp() {
     app: config.appName,
     developer: config.developer,
     version: '1.1.0',
-    backupRotation: 'regular-only-v1',
+    backupRotation: 'no-auto-delete-v2',
     startedAt: SERVICE_STARTED_AT,
     uptimeSeconds: Math.floor(process.uptime()),
   }));
@@ -107,6 +107,7 @@ function createApp() {
 function startSupervision() {
   let lastAutoBackup = 0;
   const AUTO_BACKUP_MS = 6 * 60 * 60 * 1000; // sauvegarde automatique toutes les 6 h
+  let backupInProgress = false;
   const tick = () => {
     try {
       const db = getDb();
@@ -114,15 +115,15 @@ function startSupervision() {
       runSupervisionJob(db);
       // Sauvegarde automatique régulière de la base centrale (indépendante des
       // exports utilisateurs, qui ne remplacent jamais la sauvegarde serveur).
-      if (Date.now() - lastAutoBackup > AUTO_BACKUP_MS) {
-        lastAutoBackup = Date.now();
-        try {
-          const { createBackup } = require('./services/backup');
-          const { dbBackup } = createBackup(db);
-          console.log('[backup] sauvegarde automatique :', dbBackup);
-        } catch (e) {
+      if (!backupInProgress && Date.now() - lastAutoBackup > AUTO_BACKUP_MS) {
+        backupInProgress = true;
+        const { createBackup } = require('./services/backup');
+        createBackup(db).then(({dbBackup}) => {
+          lastAutoBackup = Date.now();
+          console.log('[backup] sauvegarde automatique locale :', dbBackup);
+        }).catch(e => {
           console.error('[backup] échec sauvegarde automatique :', e.message);
-        }
+        }).finally(() => { backupInProgress = false; });
       }
       // Génération automatique des échéances du jour au petit matin (si absentes).
       const count = db.prepare(`SELECT COUNT(*) AS c FROM daily_collections WHERE collection_date=?`).get(today).c;

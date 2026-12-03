@@ -11,6 +11,7 @@ import Assignments from './pages/Assignments.jsx';
 import RestDays from './pages/RestDays.jsx';
 import Units from './pages/Units.jsx';
 import Users from './pages/Users.jsx';
+import Permissions from './pages/Permissions.jsx';
 import Roles from './pages/Roles.jsx';
 import Profile from './pages/Profile.jsx';
 import Targets from './pages/Targets.jsx';
@@ -59,6 +60,7 @@ const NAV = [
   ]},
   { group: 'Administration', items: [
     { to: '/users', label: 'Utilisateurs', icon: '🔐', roles: ['administrateur', 'direction', 'pdg'] },
+    { to: '/permissions', label: 'Gestion des autorisations', icon: '🔑', roles: ['administrateur'] },
     { to: '/roles', label: 'Rôles & permissions', icon: '🛡️', roles: ['administrateur'] },
     { to: '/settings', label: 'Paramètres', icon: '⚙️', roles: ['administrateur', 'direction'] },
     { to: '/audit', label: "Journal d'audit", icon: '📜', roles: ['administrateur', 'direction', 'pdg'] },
@@ -73,7 +75,7 @@ const NAV = [
 ];
 
 const NAV_PERMISSION = { '/':'dashboard.view', '/drivers':'drivers.view', '/vehicles':'vehicles.view', '/payments':'payments.view', '/cash':'cash.view', '/reports':'reports.view', '/documents':'reports.view', '/audit':'history.view', '/assignments':'history.view', '/users':'units.managers.view', '/settings':'settings.manage' };
-function maySee(user, item) { const p = NAV_PERMISSION[item.to]; return item.roles.includes(user.role_code) && (!p || user.permissions?.[p] !== false); }
+function maySee(user, item) { const p = NAV_PERMISSION[item.to]; if (item.to === '/permissions' && user.username !== 'admin') return false; return item.roles.includes(user.role_code) && (!p || user.permissions?.[p] !== false); }
 
 const ROLE_LABELS = {
   administrateur: 'Administrateur',
@@ -226,7 +228,7 @@ export default function App() {
   const navRolesByPath = Object.fromEntries(NAV.flatMap((g) => g.items.map((it) => [it.to, it.roles])));
   const guard = (path, element) => {
     const allowed = navRolesByPath[path];
-    if ((allowed && !allowed.includes(user.role_code)) || (NAV_PERMISSION[path] && user.permissions?.[NAV_PERMISSION[path]] === false)) {
+    if ((path === '/permissions' && user.username !== 'admin') || (allowed && !allowed.includes(user.role_code)) || (NAV_PERMISSION[path] && user.permissions?.[NAV_PERMISSION[path]] === false)) {
       return <div className="card">Accès non autorisé pour votre compte.</div>;
     }
     return element;
@@ -243,6 +245,7 @@ export default function App() {
           <Route path="/rest-days" element={guard('/rest-days', <RestDays />)} />
           <Route path="/units" element={guard('/units', <Units />)} />
           <Route path="/users" element={guard('/users', <Users />)} />
+          <Route path="/permissions" element={guard('/permissions', <Permissions />)} />
           <Route path="/roles" element={guard('/roles', <Roles />)} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/targets" element={guard('/targets', <Targets />)} />

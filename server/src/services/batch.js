@@ -9,7 +9,7 @@ const config = require('../config');
 const { recusConsolidePdf } = require('./pdf');
 const { recusConsolideExcel, workbookBuffer } = require('./excel');
 
-const EXPORT_DIR = path.join(__dirname, '..', '..', 'data', 'exports');
+const EXPORT_DIR = process.env.EXPORT_DIR ? path.resolve(process.env.EXPORT_DIR) : path.join(__dirname, '..', '..', 'data', 'exports');
 
 function ensureExportDir() { if (!fs.existsSync(EXPORT_DIR)) fs.mkdirSync(EXPORT_DIR, { recursive: true }); }
 
@@ -33,7 +33,10 @@ function buildFilters(filters) {
 const QUERY = `SELECT p.*, d.matricule AS driver_matricule, d.last_name AS driver_last_name,
   d.first_name AS driver_first_name, v.registration AS vehicle_registration,
   v.brand AS vehicle_brand, v.model AS vehicle_model,
-  u.name AS unit_name, c.full_name AS cashier_name
+  u.name AS unit_name, c.full_name AS cashier_name,
+  (SELECT CASE WHEN SUM(CASE WHEN m.type='encaissement' THEN 1 ELSE 0 END)=1
+    AND SUM(CASE WHEN m.cash_session_id=p.cash_session_id AND m.payment_method=p.payment_method AND m.type IN ('encaissement','ajustement','regularisation') THEN 0 ELSE 1 END)=0
+    THEN SUM(m.amount) ELSE NULL END FROM cash_movements m WHERE m.payment_id=p.id) AS recorded_cash_total
   FROM payments p
   JOIN drivers d ON d.id = p.driver_id
   LEFT JOIN vehicles v ON v.id = p.vehicle_id
@@ -61,10 +64,14 @@ function getPayments(filters, limit, offset) {
 // reçus ; un responsable d'unité uniquement ceux de son unité. Ces filtres
 // l'emportent sur les filtres fournis par l'utilisateur (ne peuvent être contournés).
 function userScopeFilters(user) {
-  if (!user) return {};
+  if (!user) throw Object.assign(new Error('Utilisateur requis'),{code:'SCOPE_DENIED'});
   if (user.role_code === 'caissier') return { cashierId: user.id };
-  if (user.role_code === 'responsable_unite') return { unitId: user.unit_id };
-  return {};
+  if (user.role_code === 'responsable_unite') {
+    if (user.unit_id == null) throw Object.assign(new Error('Aucune unité attribuée'),{code:'SCOPE_DENIED'});
+    return { unitId: user.unit_id };
+  }
+  if (require('./scoping').scopeProfile(user).global) return {};
+  throw Object.assign(new Error('Périmètre de génération non défini'),{code:'SCOPE_DENIED'});
 }
 
 function createJob({ jobType, format, filters, user }) {
@@ -85,8 +92,8 @@ function getJob(id) {
   return getDb().prepare('SELECT * FROM batch_jobs WHERE id=?').get(id);
 }
 
-function listJobs(limit = 30) {
-  return getDb().prepare('SELECT * FROM batch_jobs ORDER BY id DESC LIMIT ?').all(limit);
+function listJobs(userId, limit = 30) {
+  return getDb().prepare('SELECT * FROM batch_jobs WHERE created_by=? ORDER BY id DESC LIMIT ?').all(userId, limit);
 }
 
 // Traitement par lots : chaque chunk est suivi par setImmediate pour libérer l'event loop.
@@ -116,23 +123,25 @@ async function processJob(jobId) {
     // Génération du fichier final selon le format.
     ensureExportDir();
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    // Un fichier par job : deux exports au même instant ne doivent jamais se
+    // remplacer et exposer le contenu d'un autre utilisateur.
+    const baseName = `recus-versements-${stamp}-job-${job.id}-${require('crypto').randomUUID()}`;
     let fileName;
     let filePath;
 
     if (job.format === 'xlsx') {
       const wb = await recusConsolideExcel(all);
       const buf = await workbookBuffer(wb);
-      fileName = `recus-versements-${stamp}.xlsx`;
+      fileName = `${baseName}.xlsx`;
       filePath = path.join(EXPORT_DIR, fileName);
       fs.writeFileSync(filePath, buf);
     } else if (job.format === 'pdf') {
       const doc = recusConsolidePdf(all);
-      const chunks = [];
-      doc.on('data', (c) => chunks.push(c));
-      const done = new Promise((resolve) => doc.on('end', resolve));
-      fileName = `recus-versements-${stamp}.pdf`;
+      fileName = `${baseName}.pdf`;
       filePath = path.join(EXPORT_DIR, fileName);
-      doc.pipe(fs.createWriteStream(filePath));
+      const output=fs.createWriteStream(filePath);
+      const done=new Promise((resolve,reject)=>{output.on('finish',resolve);output.on('error',reject);doc.on('error',reject);});
+      doc.pipe(output);
       doc.end();
       await done;
     } else { // zip : Excel + PDF consolidés.
@@ -148,16 +157,15 @@ async function processJob(jobId) {
       doc.end();
       await pdfDone;
       const pdfBuf = Buffer.concat(pdfChunks);
-      fileName = `recus-versements-${stamp}.zip`;
+      fileName = `${baseName}.zip`;
       filePath = path.join(EXPORT_DIR, fileName);
       const out = fs.createWriteStream(filePath);
       const archive = archiver('zip', { zlib: { level: 6 } });
-      out.on('close', () => { archive.destroy(); });
+      const done = new Promise((resolve,reject)=>{out.on('close',resolve);out.on('error',reject);archive.on('error',reject);});
       archive.pipe(out);
       archive.append(xlsxBuf, { name: fileName.replace('.zip', '.xlsx') });
       archive.append(pdfBuf, { name: fileName.replace('.zip', '.pdf') });
-      await archive.finalize();
-      await new Promise((r) => out.on('close', r));
+      await Promise.all([archive.finalize(), done]);
     }
 
     const size = fs.existsSync(filePath) ? fs.statSync(filePath).size : 0;
