@@ -276,6 +276,48 @@ router.delete('/:id', requireRole('administrateur', 'direction', 'responsable_un
   res.json({ ok: true, status: 'supprime', identifier_libere: oldIdent });
 });
 
+// Réattribue un numéro libre à un véhicule existant sans changer ses liens.
+router.post('/:id/numero-disponible', requireRole('administrateur'), (req, res) => {
+  const db = getDb();
+  const id = Number(req.params.id);
+  const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim() : '';
+  const expected = typeof req.body?.expectedIdentifier === 'string' ? req.body.expectedIdentifier : '';
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (!Number.isSafeInteger(id) || id <= 0 || !/^V[0-9]{3,10}$/.test(identifier) || !expected || reason.length < 3 || reason.length > 1000 || req.body?.confirm !== 'CONFIRMER') return res.status(400).json({error:'Numéro, motif et confirmation valides obligatoires.'});
+  const conflict = message => { throw Object.assign(new Error(message),{code:'CONFLICT'}); };
+  const tx = db.transaction(() => {
+    const vehicle = db.prepare('SELECT * FROM vehicles WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!vehicle) conflict('Véhicule actif introuvable.');
+    if (vehicle.vehicle_identifier !== expected) conflict('Le numéro a changé : actualisez la page.');
+    const oldRows = db.prepare("SELECT * FROM identifier_pool WHERE type='vehicle' AND entity_id=? AND status='actif'").all(id);
+    if (oldRows.length !== 1 || oldRows[0].identifier !== expected) conflict('Identifiant actuel incohérent : intervention administrative nécessaire.');
+    const target = db.prepare("SELECT * FROM identifier_pool WHERE type='vehicle' AND identifier=?").get(identifier);
+    if (!target || target.status !== 'disponible') conflict('Ce numéro n’est plus disponible.');
+    // Des bases anciennes peuvent conserver le numéro sur une fiche supprimée.
+    // Garder cette fiche et son histoire, mais libérer la contrainte UNIQUE.
+    const previous = db.prepare('SELECT id,deleted_at FROM vehicles WHERE vehicle_identifier=?').get(identifier);
+    let archivedIdentifier = null;
+    if (previous) {
+      if (!previous.deleted_at || previous.id === id) conflict('Ce numéro reste utilisé par un véhicule actif.');
+      archivedIdentifier = `${identifier} (historique #${previous.id})`;
+      if (db.prepare('SELECT 1 FROM vehicles WHERE vehicle_identifier=?').get(archivedIdentifier)) conflict('Conflit de numéro historique : intervention administrative nécessaire.');
+      db.prepare('UPDATE vehicles SET vehicle_identifier=? WHERE id=?').run(archivedIdentifier,previous.id);
+    }
+    db.prepare("UPDATE identifier_pool SET status='disponible', released_at=datetime('now'), released_by=? WHERE id=? AND status='actif'").run(req.user.username,oldRows[0].id);
+    db.prepare("UPDATE identifier_pool SET status='actif',entity_id=?,entity_label=?,released_at=NULL,released_by=NULL WHERE id=? AND status='disponible'").run(id,vehicle.registration,target.id);
+    db.prepare("UPDATE vehicles SET vehicle_identifier=?,updated_at=datetime('now') WHERE id=?").run(identifier,id);
+    db.prepare("INSERT INTO identifier_assignment_history(pool_id,type,identifier,entity_id,entity_label,assigned_by) VALUES(?,'vehicle',?,?,?,?)").run(target.id,identifier,id,vehicle.registration,req.user.username);
+    audit(req.user,'reattribution_numero_vehicule','vehicle',id,{registration:vehicle.registration,old_identifier:expected,new_identifier:identifier,reason,previous_vehicle_id:previous?.id || null,previous_archived_identifier:archivedIdentifier});
+    return {ok:true,old_identifier:expected,new_identifier:identifier};
+  });
+  try { return res.json(tx.immediate()); }
+  catch (e) {
+    if (e.code === 'CONFLICT') return res.status(409).json({error:e.message});
+    console.error('[vehicles/numero-disponible]',e.message);
+    return res.status(500).json({error:'Réattribution impossible : aucune modification enregistrée.'});
+  }
+});
+
 // ---- REMPLACEMENT d'un véhicule ----
 // Retire un véhicule (accidenté/brûlé/vendu/hors service) et attribue son
 // numéro à un remplaçant. Historique (versements, affectations) conservé.

@@ -102,6 +102,28 @@ export default function Vehicles() {
     setForm((f) => ({ ...f, brand: s.marque, model: s.modele }));
   };
 
+  const [renumber, setRenumber] = useState(null);
+  const [availableNumbers, setAvailableNumbers] = useState([]);
+  const [numberForm, setNumberForm] = useState({identifier:'',reason:'',confirm:''});
+  const [numberError, setNumberError] = useState('');
+  const [numberBusy, setNumberBusy] = useState(false);
+  const numberLock = React.useRef(false);
+  const openRenumber = async (v) => {
+    setRenumber(v); setAvailableNumbers([]); setNumberForm({identifier:'',reason:'',confirm:''}); setNumberError('');
+    try { const r = await api('GET','/admin/identifiants/disponibles?type=vehicle'); setAvailableNumbers((r.disponibles || []).filter(x=>/^V[0-9]{3,10}$/.test(x.identifier))); }
+    catch(e) { setNumberError(e.message); }
+  };
+  const applyNumber = async () => {
+    if (numberLock.current) return;
+    if (!numberForm.identifier || numberForm.reason.trim().length < 3 || numberForm.confirm !== 'CONFIRMER') { setNumberError('Choisissez un numéro, indiquez un motif et tapez CONFIRMER.'); return; }
+    numberLock.current=true; setNumberBusy(true); setNumberError('');
+    try {
+      const r=await api('POST',`/vehicles/${renumber.id}/numero-disponible`,{identifier:numberForm.identifier,expectedIdentifier:renumber.vehicle_identifier,reason:numberForm.reason.trim(),confirm:numberForm.confirm});
+      setMsg(`Numéro changé : ${r.old_identifier} → ${r.new_identifier}. Le véhicule et ses affectations sont conservés.`);setRenumber(null);list.reload();
+    } catch(e) { setNumberError(e.message); }
+    finally {numberLock.current=false;setNumberBusy(false);}
+  };
+
   const [delTarget, setDelTarget] = useState(null);
   const doDelete = async () => {
     try {
@@ -133,6 +155,7 @@ export default function Vehicles() {
               <div className="flex">
                 {user.permissions?.['history.view'] !== false && user.permissions?.['payments.view'] !== false && <button className="btn secondary sm" onClick={() => openDetail(v)}>Historique</button>}
                 {canManage && user.permissions?.['vehicles.update'] !== false && <button className="btn secondary sm" onClick={() => setForm({ ...v, unitId: v.unit_id || '', dailyTargetAmount: v.daily_target_amount || '', targetException: !!v.target_exception })}>Modifier</button>}
+                {user.role_code === 'administrateur' && user.permissions?.['vehicles.update'] !== false && <button className="btn secondary sm" onClick={() => openRenumber(v)}>Changer le numéro</button>}
                 {canManage && user.permissions?.['vehicles.delete'] !== false && <button className="btn danger sm" onClick={() => setDelTarget(v)}>Supprimer</button>}
               </div>
             ) },
@@ -153,6 +176,16 @@ export default function Vehicles() {
         </p>
       </Card>
 
+      {renumber && <Modal title="Attribuer un numéro disponible" onClose={() => {if(!numberBusy)setRenumber(null);}}
+        footer={<><button className="btn secondary" disabled={numberBusy} onClick={() => setRenumber(null)}>Annuler</button><button className="btn" disabled={numberBusy} onClick={applyNumber}>Confirmer le changement</button></>}>
+        <p><b>Véhicule :</b> {renumber.registration} — numéro actuel {renumber.vehicle_identifier}</p>
+        <p className="muted">Le véhicule, son chauffeur, ses affectations et ses versements restent les mêmes. Son numéro actuel sera libéré. Les anciens enregistrements peuvent afficher le nouveau numéro.</p>
+        <Field label="Numéro disponible"><select value={numberForm.identifier} onChange={e=>setNumberForm({...numberForm,identifier:e.target.value})}><option value="">Sélectionner…</option>{availableNumbers.map(x=><option key={x.identifier} value={x.identifier}>{x.identifier}</option>)}</select></Field>
+        {!availableNumbers.length && <p className="muted">Aucun numéro disponible trouvé ou chargement en cours.</p>}
+        <Field label="Motif obligatoire"><textarea maxLength={1000} value={numberForm.reason} onChange={e=>setNumberForm({...numberForm,reason:e.target.value})}/></Field>
+        <Field label="Pour confirmer, tapez CONFIRMER"><input value={numberForm.confirm} onChange={e=>setNumberForm({...numberForm,confirm:e.target.value})}/></Field>
+        {numberError && <div className="alert warn" role="alert">{numberError}</div>}
+      </Modal>}
       {form && (
         <Modal title={form.id ? 'Modifier le véhicule' : 'Ajouter un véhicule'} onClose={() => setForm(null)}
           footer={<><button className="btn secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn" onClick={save}>Enregistrer</button></>}>
